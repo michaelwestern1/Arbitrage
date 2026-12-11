@@ -57,7 +57,7 @@ def parse_relay(data):
 class Coverage:
     def __init__(self):
         self.keys={'pingodds':os.getenv('PINGODDS_API_KEY',''),'oddsrelay':os.getenv('ODDSRELAY_KEY','')}
-        self.lock=threading.Lock(); self.snapshots={}; self.quotas={}
+        self.lock=threading.Lock(); self.snapshots={}; self.quotas={}; self.batches={}
     def status(self):
         return {'providers':[{'name':p,'configured':bool(k),'quota':self.quotas.get(p),'snapshot':self.snapshots.get(p,{}).get('summary')} for p,k in self.keys.items()], 'directory':{'oddsapi':ODDS_BOOKS,'pingodds':list(PING_BOOKS.values()),'oddsrelay':RELAY_BOOKS}, 'sports':{'pingodds':PING_LEAGUES,'oddsrelay':RELAY_SPORTS}}
     def get(self,p,path,params):
@@ -89,5 +89,5 @@ class Coverage:
                 if cost is None or cost>max_tokens or remaining is None or cost>remaining: raise CoverageError('Token quote exceeds cap or confirmed balance; no paid data call made')
                 data=self.get(p,'/v2/odds/raw',params); rows=parse_relay(data); partial=bool(data.get('meta',{}).get('next_cursor'))
             summary={'fetched_at':datetime.now(timezone.utc).isoformat(),'books':sorted({r['book'] for r in rows}),'prices':len(rows),'events':len({(r['event_name'],r['commence']) for r in rows}),'partial':partial,'sport':sport,'market':market,'quota':self.quotas.get(p)}
-            result={'summary':summary,'rows':rows}; self.snapshots[p]=result; return result
+            result={'summary':summary,'rows':rows}; self.snapshots[p]=result; self.batches[(p,sport,market)]=result; return result
         finally: self.lock.release()

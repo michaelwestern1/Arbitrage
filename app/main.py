@@ -21,6 +21,7 @@ from .sources import CreditsLow, DemoSource, LiveSource, PapiSource
 from .store import Store
 from .regions import classify_book
 from .coverage import Coverage, CoverageError
+from .directory import directory
 from typing import Optional
 from pydantic import BaseModel, Field
 
@@ -273,7 +274,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         yield
         stop.set()
 
-    app = FastAPI(title="ArbCanada V11", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V12", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -408,6 +409,20 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
     @app.get('/api/coverage')
     def coverage_status():
         return coverage.status()
+
+    @app.get('/api/directory')
+    def book_directory():
+        observed = {}
+        if 'oddsapi' in scanners:
+            sc = scanners['oddsapi']
+            observed['oddsapi'] = [(n, 'Ontario-labelled' if classify_book(n,'oddsapi')['region']=='ontario' else 'Simulated') for n in {q.book for q in sc.quotes} if classify_book(n,'oddsapi')['region'] in ('ontario','demo')]
+        for (p, _, _), snap in list(coverage.batches.items()):
+            observed.setdefault(p, []).extend((r['book'],r['region']) for r in snap['rows'])
+        return {'books': directory({'oddsapi':'oddsapi' in scanners, **{p:bool(k) for p,k in coverage.keys.items()}},observed)}
+
+    @app.get('/api/coverage/combined')
+    def coverage_combined():
+        return {'batches': [{'provider':p, **snap} for (p, _, _), snap in list(coverage.batches.items())]}
 
     @app.get('/api/coverage/snapshot')
     def coverage_snapshot(provider: str):
