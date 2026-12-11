@@ -46,7 +46,9 @@ def teams_from_name(name):
     return (parts[1],parts[0]) if len(parts)==2 else ('','')
 
 def convert_outcome(r,league,home,away,market):
-    raw=str(r.get('outcome') or '').strip(); point=r.get('point')
+    raw=str(r.get('outcome') or '').strip().replace('−','-'); point=r.get('point')
+    if isinstance(point, str): point=point.strip().replace('−','-')
+    if isinstance(point, bool): return None
     if market=='h2h':
         t=team(raw,league)
         if t in (home,away): return t,None
@@ -56,11 +58,15 @@ def convert_outcome(r,league,home,away,market):
     if market=='totals':
         m=re.fullmatch(r'(over|under)(?:\s+([+-]?\d+(?:\.\d+)?)(?:\s+(?:goals|points|runs))?)?',raw,re.I)
     else:
-        m=re.fullmatch(r'(.+?)\s+([+-]\d+(?:\.\d+)?)(?:\s+(?:goals|points|runs))?',raw,re.I)
+        m=re.fullmatch(r'(.+?)\s+([+-]?\d+(?:\.\d+)?)(?:\s+(?:goals|points|runs))?',raw,re.I)
+        # An unsigned display line is only accepted with an agreeing structured point.
+        if m and not m.group(2).startswith(('+','-')) and point is None: return None
         if not m and point is not None:
             t=team(raw,league)
             if t not in (home,away): return None
-            try: return t,float(point)
+            try:
+                p=float(point)
+                return (t,p) if math.isfinite(p) else None
             except (ValueError,TypeError): return None
     if not m: return None
     label=m.group(1); line=m.group(2)
@@ -77,7 +83,7 @@ def convert_outcome(r,league,home,away,market):
 def combined_research(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(minutes=10),now=None,min_roi=0):
     now=now or datetime.now(timezone.utc)
     allowed=lambda b: selected is None or book_id(b) in selected
-    groups={}; rejected=0; reasons=Counter(); exclusions=Counter()
+    groups={}; rejected=0; reasons=Counter(); exclusions=Counter(); reject_counts=Counter(); reject_samples=[]
     def add_event(source,eid,league,h,a,start,name):
         key=(source,str(eid),league)
         h,a=team(h,league),team(a,league)
@@ -121,7 +127,12 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
             g=add_event(source,eid,league,h,a,start,r.get('event_name',''))
             if not g: rejected+=1; reasons['Invalid, conflicting or started event']+=1; continue
             o=convert_outcome(r,league,team(h,league),team(a,league),mk)
-            if not o: rejected+=1; reasons['Unrecognized outcome or line']+=1; continue
+            if not o:
+                rejected+=1; reasons['Unrecognized outcome or line']+=1
+                reject_counts[(source,str(r.get('market','')),str(b))]+=1
+                if len(reject_samples)<50:
+                    reject_samples.append({'provider':source,'market':str(r.get('market',''))[:100], 'book':str(b)[:100], 'event':str(r.get('event_name',''))[:200], 'outcome':str(r.get('outcome',''))[:200], 'point':str(r.get('point'))[:80], 'reason':'Unrecognized outcome or line'})
+                continue
             try: price=float(r['odds'])
             except (ValueError,TypeError,KeyError): continue
             if not math.isfinite(price) or price<=1: continue
@@ -191,4 +202,4 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
                 legs.append(dict(outcome=l.outcome if l.outcome in ('Draw','Over','Under') else l.outcome.title(),book=name,odds=l.odds,point=l.point,updated=l.updated.isoformat(),provider=src,region=region))
             if all(l['provider']=='oddsapi' for l in legs): continue
             results.append(dict(event_id=arb.event_id,event_name=arb.event_name,sport=arb.sport,market=arb.market,point=arb.point,commence=start.isoformat(),roi_pct=arb.roi_pct,oldest_quote=arb.oldest_quote.isoformat(),legs=legs,scope='Canadian research — settlement and province not verified'))
-    return {'results':sorted(results,key=lambda x:-x['roi_pct']),'matched_events':matched,'candidate_prices':comparisons,'rejected_prices':rejected, 'rejection_reasons':dict(reasons), 'other_exclusions':dict(exclusions), 'usable_books':sorted(usable_books), 'usable_prices_by_source':dict(usable_sources), 'coverage':[dict(sport=s,market=m,prices=c['prices'],events=len(c['events']),books=len(c['books'])) for (s,m),c in sorted(coverage.items())], 'comparisons':sorted(views,key=lambda x:x['implied_pct'])[:200], 'comparison_count':len(views)}
+    return {'results':sorted(results,key=lambda x:-x['roi_pct']),'matched_events':matched,'candidate_prices':comparisons,'rejected_prices':rejected, 'rejection_reasons':dict(reasons), 'other_exclusions':dict(exclusions), 'usable_books':sorted(usable_books), 'usable_prices_by_source':dict(usable_sources), 'coverage':[dict(sport=s,market=m,prices=c['prices'],events=len(c['events']),books=len(c['books'])) for (s,m),c in sorted(coverage.items())], 'comparisons':sorted(views,key=lambda x:x['implied_pct'])[:200], 'comparison_count':len(views), 'outcome_rejections_by_book_market':[dict(provider=p,market=m,book=b,count=n) for (p,m,b),n in reject_counts.most_common()], 'outcome_rejection_samples':reject_samples}

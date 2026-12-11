@@ -102,3 +102,15 @@ saved selections and the existing standard/broad choices remain available.
 
 Provider references: https://oddsrelay.io/docs/guides/coverage-method and
 https://oddsrelay.io/docs/guides/filters-and-tokens.
+
+### V19 — spread parser validation and rejection audit
+
+Normalize Unicode minus signs and accept unsigned spread display labels only
+when an agreeing structured numeric point is present. Ambiguous unsigned
+labels, conflicting points and non-finite values remain rejected. The existing
+market, event, freshness, region and complete-outcome safeguards remain in
+place. Market comparison → Data quality and coverage now shows standard
+outcome rejection counts by provider, market and book, plus up to 50 input
+examples from the in-memory snapshot. No extra requests or token charges are
+introduced. The actual cause of the missing third-party comparison cannot be
+confirmed without the original provider payload and contemporaneous prices.
