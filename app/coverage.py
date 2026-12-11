@@ -6,6 +6,7 @@ import math
 import threading
 from datetime import datetime, timezone
 import requests
+from .relay_markets import raw_keys, catalog_keys, kind
 
 PING_BOOKS = {'fanduel_on':'FanDuel Ontario','ballybet_on':'Bally Bet Ontario','betrivers_on':'BetRivers Ontario','bet99':'BET99','betway':'Betway Ontario','leovegas':'LeoVegas Ontario','proline':'PROLINE+','unibet':'Unibet Ontario'}
 RELAY_BOOKS = ['Bally Bet US & Canada','BET99','Betano','BetMGM Ontario','BetNova','BetRivers','BetVictor','Betway','bwin Ontario','DAZN Bet','DraftKings Ontario','FanDuel','Neo.bet','NorthStar Bets','Partysports','Play Fallsview','PlayAlberta','PointsBet Ontario','PowerPlay','PROLINE+','Sports Interaction','TonyBet Ontario']
@@ -94,11 +95,21 @@ class Coverage:
         prefix='X-RateLimit-' if p=='pingodds' else 'X-Tokens-'
         self.quotas[p]={'remaining':r.headers.get(prefix+'Remaining'),'limit':r.headers.get(prefix+'Limit'),'reset':r.headers.get(prefix+'Reset'),'cost':r.headers.get('X-Tokens-Cost')}
         return r.json()
+    def market_catalog(self):
+        # The public coverage endpoint advertises the currently accepted raw filter keys.
+        # It is unauthenticated and does not consume odds tokens.
+        r=requests.get('https://api.oddsrelay.io/v2/coverage',params={'region':'ca'},timeout=12,allow_redirects=False)
+        if r.status_code!=200: raise CoverageError('Market catalogue returned HTTP '+str(r.status_code))
+        try: return catalog_keys(r.json())
+        except ValueError as e: raise CoverageError(str(e)) from None
     def relay_params(self,sport,market):
         if sport not in RELAY_SPORTS: raise CoverageError('Unsupported trial sport')
-        if market not in ('h2h','spreads','totals','all'): raise CoverageError('Unsupported market')
+        try: narrow=raw_keys(market)
+        except ValueError as e: raise CoverageError(str(e)) from None
+        if market not in ('h2h','spreads','totals','all') and narrow is None: raise CoverageError('Unsupported market')
         params = {'region':'ca','sports':sport,'limit':100,'oddsFormat':'decimal','includeReadTimes':'true'}
-        if market != 'all': params['markets']={'h2h':'h2h','spreads':'handicap','totals':'over_under'}[market]
+        if narrow: params['markets']=','.join(narrow)
+        elif market != 'all': params['markets']={'h2h':'h2h','spreads':'handicap','totals':'over_under'}[market]
         return params
     def quote(self,sport,market):
         if not self.keys['oddsrelay']: raise CoverageError('Configure ODDSRELAY_KEY first')
@@ -111,7 +122,7 @@ class Coverage:
         finally: self.lock.release()
     def fetch(self,p,sport,market,max_tokens):
         if p not in self.keys or not self.keys[p]: raise CoverageError('Provider key is not configured')
-        if market not in ('h2h','spreads','totals') and not (p=='oddsrelay' and market=='all'): raise CoverageError('Unsupported market')
+        if market not in ('h2h','spreads','totals') and not (p=='oddsrelay' and (market=='all' or market.startswith('raw:'))): raise CoverageError('Unsupported market')
         if not self.lock.acquire(False): raise CoverageError('Trial request already running')
         try:
             billing=None
@@ -129,7 +140,10 @@ class Coverage:
                 data=self.get(p,'/v2/odds/raw',params)
                 receipt=self.quotas.get(p,{})
                 billing={'quoted_tokens':token_count(q.get('cost')), 'actual_tokens':token_count(receipt.get('cost')), 'remaining':receipt.get('remaining'), 'rate_card':q.get('rate_card')}
-                rows=parse_relay(data); partial=bool(data.get('meta',{}).get('next_cursor'))
+                rows=parse_relay(data)
+                narrow=raw_keys(market)
+                if narrow: rows=[r for r in rows if r['market'] in narrow]
+                partial=bool(data.get('meta',{}).get('next_cursor'))
             summary={'fetched_at':datetime.now(timezone.utc).isoformat(),'books':sorted({r['book'] for r in rows}),'prices':len(rows),'events':len({(r['event_name'],r['commence']) for r in rows}),'partial':partial,'sport':sport,'market':market,'quota':self.quotas.get(p)}
             if billing is not None: summary['billing']=billing
             result={'summary':summary,'rows':rows}; self.snapshots[p]=result
@@ -138,9 +152,12 @@ class Coverage:
                 for k in list(self.batches):
                     if k[:2]==(p,sport): self.batches.pop(k,None)
             else:
-                old=self.batches.get((p,sport,'all'))
-                if old:
-                    raw_key={'h2h':'h2h','spreads':'handicap','totals':'over_under'}[market]
-                    self.batches[(p,sport,'all')]={**old,'rows':[r for r in old['rows'] if r['market']!=raw_key]}
+                refreshed=set(raw_keys(market) or [{'h2h':'h2h','spreads':'handicap','totals':'over_under'}[market]]) if p=='oddsrelay' else set()
+                for k,old in list(self.batches.items()):
+                    if k[:2]!=(p,sport) or k[2]==market or not refreshed: continue
+                    if k[2]=='all' or k[2].startswith('raw:'):
+                        kept=[r for r in old['rows'] if r['market'] not in refreshed]
+                        if kept: self.batches[k]={**old,'rows':kept}
+                        else: self.batches.pop(k,None)
             self.batches[(p,sport,market)]=result; return result
         finally: self.lock.release()

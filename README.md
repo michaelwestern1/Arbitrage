@@ -85,3 +85,20 @@ Tests use mocked data and do not consume credits. Validate actual schema and ava
 ### V17 — OddsRelay billing diagnostics
 
 Use **Check token cost** to request free provider quotes for the selected requests, without fetching odds. The table reports quoted tokens, confirmed balance, budget/balance rejection reasons and actual billed tokens (from X-Tokens-Cost on the data response). Unknown charges are not reported as zero. Existing cap and server-side re-quote checks stay in place. Quoted total is not a guarantee of a future charge.
+
+### V18 — granular Canadian market selection
+
+Filters → Markets loads the free public Canadian OddsRelay raw-market catalogue.
+Only keys understood by the existing conservative advanced parser are offered;
+regional coverage is not evidence of availability on a particular league/book.
+Select individual market keys instead of the broad all-markets request. The
+Standard only button resets market selection to the three standard markets.
+Selected advanced keys are grouped in requests of at most 20 keys. Check token
+cost previews those exact requests for free. Quotes and spending caps remain
+unchanged, and a new quote is checked before every data fetch. Narrow results
+remain province-unverified research, not confirmed Ontario opportunities. No
+automatic scans or purchases are introduced. If discovery fails, previously
+saved selections and the existing standard/broad choices remain available.
+
+Provider references: https://oddsrelay.io/docs/guides/coverage-method and
+https://oddsrelay.io/docs/guides/filters-and-tokens.

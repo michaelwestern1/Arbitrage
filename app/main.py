@@ -25,6 +25,7 @@ from .directory import directory
 from .combined import combined_research
 from .advanced import analyze, market_kind, stamp
 from .relay_advanced import analyze_relay
+from .relay_markets import kind
 import re
 from typing import Optional
 from pydantic import BaseModel, Field
@@ -437,8 +438,9 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         result = combined_research(list(base.quotes) if base else [], batches,
                                  selected, leagues, chosen_markets,
                                  timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi)
-        if chosen_markets and 'relay_all' in chosen_markets:
-            extra = analyze_relay(batches, selected, leagues, timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi)
+        narrow={m[6:] for m in (chosen_markets or set()) if m.startswith('relay:') and kind(m[6:])}
+        if chosen_markets and ('relay_all' in chosen_markets or narrow):
+            extra = analyze_relay(batches, selected, leagues, timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi, market_keys=None if 'relay_all' in chosen_markets else narrow)
             result['results'] = sorted(result['results']+extra['results'], key=lambda x:-x['roi_pct'])
             result['comparisons'] = sorted(result['comparisons']+extra['comparisons'], key=lambda x:x['implied_pct'])[:200]
             result['candidate_prices'] += extra['candidate_prices']
@@ -513,10 +515,13 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
     def coverage_snapshot(provider: str):
         return coverage.snapshots.get(provider, {'summary': None, 'rows': []})
 
+    @app.get('/api/coverage/markets')
+    def coverage_markets():
+        try: return {'markets':coverage.market_catalog()}
+        except Exception: raise HTTPException(502, 'OddsRelay market catalogue unavailable') from None
+
     @app.post('/api/coverage/quote')
     def coverage_quote(sport: str, market: str = 'h2h'):
-        if market not in ('h2h','spreads','totals','all'):
-            raise HTTPException(400, 'Unsupported market')
         try:
             q = coverage.quote_preview(sport, market)
             return {k:q.get(k) for k in ('cost','remaining','rate_card')}

@@ -8,22 +8,7 @@ from arbcanada.engine import Quote, find_arbs, market_views
 from .combined import LEAGUES, team, norm, stamp, convert_outcome
 from .directory import book_id
 
-# Exact market keys documented for the provider. For additional keys, add a
-# captured schema fixture and explicit mapping rather than fuzzy market matching.
-STATS = {'player_points','player_rebounds','player_assists','player_threes','player_steals','player_blocks',
-         'player_passing_yards','player_rushing_yards','player_receiving_yards','player_receptions',
-         'player_passing_completions','player_pass_completions','player_shots_on_goal','player_goals',
-         'player_saves','player_strikeouts','player_hits','player_total_bases'}
-PERIOD = r'(?:q[1-4]|p[1-3]|first_half|second_half|first_period|second_period|third_period)'
-
-def kind(key):
-    if key in STATS: return 'subject'
-    if re.fullmatch(PERIOD+r'_handicap',key) or key in ('alternate_handicap','alternate_spreads'): return 'spread'
-    if re.fullmatch(PERIOD+r'_over_under',key) or key in ('alternate_over_under','alternate_totals'): return 'total'
-    if re.fullmatch(PERIOD+r'_h2h',key): return 'winner'
-    # Team totals keyed by home/away are unsafe without explicit team subject.
-    if key in ('team_total_home','team_total_away'): return 'team'
-    return None
+from .relay_markets import kind, raw_keys
 
 def parse(r, league, home, away, k):
     raw=str(r.get('outcome') or '').strip(); point=r.get('point'); subj=r.get('subject'); subject=''
@@ -61,13 +46,16 @@ def parse(r, league, home, away, k):
     if not math.isfinite(p) or not math.isclose(abs(p)%1,.5,abs_tol=1e-9): return None
     return side,p,subject
 
-def analyze_relay(batches,selected=None,sports=None,max_age=timedelta(minutes=10),now=None,min_roi=0):
+def analyze_relay(batches,selected=None,sports=None,max_age=timedelta(minutes=10),now=None,min_roi=0,market_keys=None):
     now=now or datetime.now(timezone.utc); groups=defaultdict(list); rejects=Counter(); events={}; conflicts=set()
     for batch in batches:
-        if batch.get('provider')!='oddsrelay' or batch.get('summary',{}).get('market')!='all': continue
+        if batch.get('provider')!='oddsrelay': continue
+        selection=batch.get('summary',{}).get('market')
+        if selection!='all' and not (isinstance(selection,str) and selection.startswith('raw:')): continue
+        requested=raw_keys(selection) if selection!='all' else None
         for r in batch['rows']:
             key=r.get('market',''); k=kind(key)
-            if key in ('h2h','handicap','over_under'): continue
+            if key in ('h2h','handicap','over_under') or (market_keys is not None and key not in market_keys) or (requested is not None and key not in requested): continue
             if not k: rejects['Unsupported advanced market key']+=1; continue
             league=LEAGUES.get(r.get('competition') or r.get('sport')); b=r.get('book',''); bid=book_id(b)
             if not league or (sports is not None and league not in sports) or (selected is not None and bid not in selected): continue
