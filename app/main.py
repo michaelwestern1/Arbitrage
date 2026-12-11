@@ -449,6 +449,8 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             result['rejection_reasons'].update(extra['rejection_reasons'])
             result['rejected_prices'] += sum(extra['rejection_reasons'].values())
             result['advanced_prices'] = extra['candidate_prices']
+            for field in ('advanced_rejections_by_market','advanced_rejection_samples','advanced_identity_diagnostics'):
+                result[field] = extra[field]
         return result
 
     # Advanced requests are explicit, scoped to one event and guarded by confirmed quota.

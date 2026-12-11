@@ -87,6 +87,9 @@ def _other_aliases():
             candidates[canonical].add(canonical)
             if league=='americanfootball_nfl':
                 candidates[words[-1]].add(canonical)
+            # Recorded NBA nicknames only; ambiguous Kings remains unsupported.
+            if league=='basketball_nba' and canonical in ('boston celtics','san antonio spurs'):
+                candidates[words[-1]].add(canonical)
             if canonical=='portland trail blazers': candidates['trail blazers'].add(canonical)
             for code in codes.split():
                 for i in range(1,len(words)):
@@ -257,6 +260,8 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
             mk={'handicap':'spreads','over_under':'totals'}.get(r.get('market'),r.get('market'))
             if mk not in ('h2h','spreads','totals') or (markets is not None and mk not in markets):
                 exclusions['Unsupported or unselected market']+=1; continue
+            if source=='oddsrelay' and league=='americanfootball_nfl' and mk=='totals' and re.fullmatch(r'(?:over|under)\s+[+-]?\d+(?:\.\d+)?\s+touchdowns',str(r.get('outcome') or '').strip(),re.I):
+                exclusions['Touchdown totals (distinct from point totals; unsupported)']+=1; continue
             start,updated=stamp(r.get('commence')),stamp(r.get('updated'))
             if not updated or not start or not (timedelta(0)<=now-updated<=max_age):
                 rejected+=1; reasons['Missing, future or stale timestamp']+=1; continue

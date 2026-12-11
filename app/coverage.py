@@ -78,7 +78,7 @@ def parse_relay(data):
                     if o.get('suspended') or e.get('in_play') or b.get('region') not in (None,'ca','on'): continue
                     r=row(book,e.get('event_name') or away+' @ '+home,e.get('sport_key',''),m['key'],o.get('name'),o.get('price'),b.get('last_read'),e.get('commence_time'),'Ontario-labelled' if 'ontario' in book.lower() else 'Canadian feed; province unverified',o.get('point'))
                     if r:
-                        r.update(event_id=e.get('id') or e.get('event_id'), home=home, away=away, competition=e.get('competition_key'), book_key=b.get('key'), source_region=b.get('region'), side=o.get('side'), subject=o.get('description') or o.get('player_name') or o.get('player'))
+                        r.update(event_id=e.get('id') or e.get('event_id'), home=home, away=away, competition=e.get('competition_key'), book_key=b.get('key'), source_region=b.get('region'), side=o.get('side'), subject=o.get('description') or o.get('player_name') or o.get('player'), player_id=o.get('player_id'), player_name=o.get('player_name'), player_team=o.get('player_team'))
                         out.append(r)
     return out
 
