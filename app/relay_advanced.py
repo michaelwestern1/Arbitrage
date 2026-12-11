@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import math
 import re
 from arbcanada.engine import Quote, find_arbs, market_views
-from .combined import LEAGUES, team, norm, stamp, convert_outcome
+from .combined import resolve_league, nba_fixture_index, team, norm, stamp, convert_outcome
 from .directory import book_id
 
 from .relay_markets import kind, raw_keys
@@ -47,8 +47,8 @@ def parse(r, league, home, away, k):
     if not math.isfinite(p) or not math.isclose(abs(p)%1,.5,abs_tol=1e-9): return None
     return side,p,subject
 
-def analyze_relay(batches,selected=None,sports=None,max_age=timedelta(minutes=10),now=None,min_roi=0,market_keys=None):
-    now=now or datetime.now(timezone.utc); groups=defaultdict(list); rejects=Counter(); events={}; conflicts=set()
+def analyze_relay(batches,selected=None,sports=None,max_age=timedelta(minutes=10),now=None,min_roi=0,market_keys=None,base=()):
+    now=now or datetime.now(timezone.utc); groups=defaultdict(list); rejects=Counter(); events={}; conflicts=set(); nba_fixtures=nba_fixture_index(base,now)
     for batch in batches:
         if batch.get('provider')!='oddsrelay': continue
         selection=batch.get('summary',{}).get('market')
@@ -58,7 +58,7 @@ def analyze_relay(batches,selected=None,sports=None,max_age=timedelta(minutes=10
             key=r.get('market',''); k=kind(key)
             if key in ('h2h','handicap','over_under') or (market_keys is not None and key not in market_keys) or (requested is not None and key not in requested): continue
             if not k: rejects['Unsupported advanced market key']+=1; continue
-            league=LEAGUES.get(r.get('competition') or r.get('sport')); b=r.get('book',''); bid=book_id(b)
+            league,_=resolve_league(r,'oddsrelay',nba_fixtures); b=r.get('book',''); bid=book_id(b)
             if not league or (sports is not None and league not in sports) or (selected is not None and bid not in selected): continue
             if not bid or bid in {'playalberta','playnow','miseojeu','stx','stxca'} or r.get('source_region') not in (None,'ca','on'): continue
             start,updated=stamp(r.get('commence')),stamp(r.get('updated'))

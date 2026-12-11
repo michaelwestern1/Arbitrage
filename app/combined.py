@@ -15,6 +15,12 @@ from .regions import classify_book
 LEAGUES = {
  'ice_hockey_nhl':'icehockey_nhl', 'icehockey_nhl':'icehockey_nhl',
  'basketball_usa_nba':'basketball_nba', 'basketball_nba':'basketball_nba',
+ 'nba':'basketball_nba', 'basketball_us_nba':'basketball_nba',
+ 'basketball_united_states_nba':'basketball_nba', 'basketball_national_basketball_association':'basketball_nba',
+ 'national_basketball_association':'basketball_nba', 'basketball_usa_national_basketball_association':'basketball_nba',
+ 'nba_regular_season':'basketball_nba', 'nba_playoffs':'basketball_nba', 'usa_nba':'basketball_nba', 'us_nba':'basketball_nba',
+ 'basketball_usa_nba_regular_season':'basketball_nba', 'basketball_nba_regular_season':'basketball_nba',
+ 'basketball_usa_nba_playoffs':'basketball_nba', 'basketball_nba_playoffs':'basketball_nba',
  'american_football_nfl':'americanfootball_nfl','americanfootball_nfl':'americanfootball_nfl',
  'baseball_mlb':'baseball_mlb','baseball_usa_mlb':'baseball_mlb',
  'american_football_ncaa':'americanfootball_ncaaf','american_football_ncaa_regular_season':'americanfootball_ncaaf','american_football_ncaaf':'americanfootball_ncaaf','americanfootball_ncaaf':'americanfootball_ncaaf',
@@ -63,7 +69,7 @@ NHL = _nhl_aliases()
 # Explicit aliases, scoped by league. No city-only or fuzzy matching.
 # NFL nickname-only and NY/LA forms are supported by recorded provider examples.
 OTHER_TEAMS = {
-    'basketball_nba': """ATL|Atlanta Hawks;BOS|Boston Celtics;BKN BRK|Brooklyn Nets;CHA|Charlotte Hornets;CHI|Chicago Bulls;CLE|Cleveland Cavaliers;DAL|Dallas Mavericks;DEN|Denver Nuggets;DET|Detroit Pistons;GS GSW|Golden State Warriors;HOU|Houston Rockets;IND|Indiana Pacers;LAC|Los Angeles Clippers;LAL|Los Angeles Lakers;MEM|Memphis Grizzlies;MIA|Miami Heat;MIL|Milwaukee Bucks;MIN|Minnesota Timberwolves;NO NOP|New Orleans Pelicans;NY NYK|New York Knicks;OKC|Oklahoma City Thunder;ORL|Orlando Magic;PHI|Philadelphia 76ers;PHX PHO|Phoenix Suns;POR|Portland Trail Blazers;SAC|Sacramento Kings;SA SAS|San Antonio Spurs;TOR|Toronto Raptors;UTA UTH|Utah Jazz;WAS WSH|Washington Wizards""",
+    'basketball_nba': """ATL|Atlanta Hawks;BOS|Boston Celtics;BKN BRK|Brooklyn Nets;CHA|Charlotte Hornets;CHI|Chicago Bulls;CLE|Cleveland Cavaliers;DAL|Dallas Mavericks;DEN|Denver Nuggets;DET|Detroit Pistons;GS GSW|Golden State Warriors;HOU|Houston Rockets;IND|Indiana Pacers;LA LAC|Los Angeles Clippers;LA LAL|Los Angeles Lakers;MEM|Memphis Grizzlies;MIA|Miami Heat;MIL|Milwaukee Bucks;MIN|Minnesota Timberwolves;NO NOP|New Orleans Pelicans;NY NYK|New York Knicks;OKC|Oklahoma City Thunder;ORL|Orlando Magic;PHI|Philadelphia 76ers;PHX PHO|Phoenix Suns;POR|Portland Trail Blazers;SAC|Sacramento Kings;SA SAS|San Antonio Spurs;TOR|Toronto Raptors;UTA UTH|Utah Jazz;WAS WSH|Washington Wizards""",
     'americanfootball_nfl': """ARI|Arizona Cardinals;ATL|Atlanta Falcons;BAL|Baltimore Ravens;BUF|Buffalo Bills;CAR|Carolina Panthers;CHI|Chicago Bears;CIN|Cincinnati Bengals;CLE|Cleveland Browns;DAL|Dallas Cowboys;DEN|Denver Broncos;DET|Detroit Lions;GB GNB|Green Bay Packers;HOU|Houston Texans;IND|Indianapolis Colts;JAX JAC|Jacksonville Jaguars;KC KCC|Kansas City Chiefs;LV LVR|Las Vegas Raiders;LA LAC|Los Angeles Chargers;LA LAR|Los Angeles Rams;MIA|Miami Dolphins;MIN|Minnesota Vikings;NE NEP|New England Patriots;NO NOS|New Orleans Saints;NY NYG|New York Giants;NY NYJ|New York Jets;PHI|Philadelphia Eagles;PIT|Pittsburgh Steelers;SF SFO|San Francisco 49ers;SEA|Seattle Seahawks;TB TBB|Tampa Bay Buccaneers;TEN|Tennessee Titans;WAS WSH|Washington Commanders""",
     'baseball_mlb': """ARI AZ|Arizona Diamondbacks;ATL|Atlanta Braves;BAL|Baltimore Orioles;BOS|Boston Red Sox;CHC|Chicago Cubs;CWS CHW|Chicago White Sox;CIN|Cincinnati Reds;CLE|Cleveland Guardians;COL|Colorado Rockies;DET|Detroit Tigers;HOU|Houston Astros;KC KCR|Kansas City Royals;LAA|Los Angeles Angels;LAD|Los Angeles Dodgers;MIA|Miami Marlins;MIL|Milwaukee Brewers;MIN|Minnesota Twins;NYM|New York Mets;NYY|New York Yankees;PHI|Philadelphia Phillies;PIT|Pittsburgh Pirates;SD SDP|San Diego Padres;SF SFG|San Francisco Giants;SEA|Seattle Mariners;STL|St Louis Cardinals;TB TBR|Tampa Bay Rays;TEX|Texas Rangers;TOR|Toronto Blue Jays;WSH WAS|Washington Nationals""",
 }
@@ -80,6 +86,7 @@ def _other_aliases():
             candidates[canonical].add(canonical)
             if league=='americanfootball_nfl':
                 candidates[words[-1]].add(canonical)
+            if canonical=='portland trail blazers': candidates['trail blazers'].add(canonical)
             for code in codes.split():
                 for i in range(1,len(words)):
                     candidates[norm(code+' '+' '.join(words[i:]))].add(canonical)
@@ -107,6 +114,53 @@ def stamp(s):
 def teams_from_name(name):
     parts=name.split(' @ ')
     return (parts[1],parts[0]) if len(parts)==2 else ('','')
+
+def league_key(value):
+    # Normalize separators and case, never substring-match league names.
+    return re.sub(r'[\s_-]+','_',value.strip().lower()) if isinstance(value,str) else ''
+
+
+def nba_fixture_index(base, now):
+    """Independent fixture evidence; deduplicate quotes by event ID, not prices."""
+    events=defaultdict(set)
+    for q in base:
+        if q.sport!='basketball_nba' or not q.event_id or not q.commence or q.commence.tzinfo is None or q.commence<=now: continue
+        h,a=teams_from_name(q.event_name)
+        h,a=team(h,q.sport),team(a,q.sport)
+        if h!=a and h in OTHER_ALIASES[q.sport].values() and a in OTHER_ALIASES[q.sport].values():
+            events[(h,a)].add((str(q.event_id),q.commence))
+    return events
+
+
+def resolve_league(row, source, nba_fixtures=None):
+    """Use exact league identifiers, with narrowly corroborated NBA fallback.
+
+    Unknown descriptive competitions are NOT silently replaced with the request
+    league. Generic/opaque competition identifiers require a league-specific
+    sport identifier, two recognized NBA teams and one independent matching
+    fixture. Both analysis engines use this same resolver.
+    """
+    comp=league_key(row.get('competition')); sport=league_key(row.get('sport'))
+    c,s=LEAGUES.get(comp),LEAGUES.get(sport)
+    if c and s and c!=s: return None,'Conflicting league identifiers'
+    if c=='basketball_nba' and not s and sport not in ('','basketball','basketball_usa','basketball_us','basketball_united_states'):
+        return None,'Unrecognized sport with NBA competition'
+    if c: return c,'Mapped competition'
+    if not comp and s: return s,'Mapped sport'
+    if source=='oddsrelay' and s=='basketball_nba':
+        # Generic or opaque identifiers only: not WNBA, G League, NCAA, etc.
+        opaque=(comp in ('basketball','basketball_usa','basketball_us','basketball_united_states','unknown','unclassified','other')
+                or re.fullmatch(r'\d+|[0-9a-f]{8}_[0-9a-f]{4}_[0-9a-f]{4}_[0-9a-f]{4}_[0-9a-f]{12}',comp))
+        if opaque:
+            h,a=team(row.get('home'),s),team(row.get('away'),s)
+            start=stamp(row.get('commence'))
+            eh,ea=teams_from_name(str(row.get('event_name') or ''))
+            if eh and ea and (team(eh,s),team(ea,s))!=(h,a): return None,'Conflicting NBA orientation'
+            matches=[event for event in (nba_fixtures or {}).get((h,a),set()) if start and abs(event[1]-start)<=timedelta(minutes=10)]
+            if len(matches)==1: return s,'Corroborated NBA sport fallback'
+            return None,'NBA fallback requires unique matching fixture'
+    return None,'Unmapped league'
+
 
 def convert_outcome(r,league,home,away,market,source=None):
     raw=str(r.get('outcome') or '').strip().replace('−','-'); point=r.get('point')
@@ -163,6 +217,7 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
     now=now or datetime.now(timezone.utc)
     allowed=lambda b: selected is None or book_id(b) in selected
     groups={}; rejected=0; reasons=Counter(); exclusions=Counter(); reject_counts=Counter(); reject_samples=defaultdict(list)
+    league_diagnostics=Counter(); nba_fixtures=nba_fixture_index(base,now)
     def add_event(source,eid,league,h,a,start,name):
         key=(source,str(eid),league)
         h,a=team(h,league),team(a,league)
@@ -184,10 +239,12 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
         source=batch['provider']
         if source not in ('oddsrelay','pingodds'): continue
         for r in batch['rows']:
-            b=r.get('book',''); region=r.get('region',''); raw_league=r.get('competition') or r.get('sport')
-            league=LEAGUES.get(raw_league)
+            b=r.get('book',''); region=r.get('region','')
+            league, mapping=resolve_league(r,source,nba_fixtures)
+            if not league or mapping=='Corroborated NBA sport fallback':
+                league_diagnostics[(source,str(r.get('sport'))[:120],str(r.get('competition'))[:120],str(league or ''),mapping)]+=1
             if not league:
-                exclusions['Unmapped league']+=1; continue
+                exclusions['Unmapped league' if mapping!='Conflicting league identifiers' else mapping]+=1; continue
             if (sports is not None and league not in sports) or not allowed(b):
                 exclusions['Outside selected league or sportsbook']+=1; continue
             if book_id(b) in {'playalberta','playnow','miseojeu','stx','stxca'}:
@@ -286,4 +343,4 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
                 legs.append(dict(outcome=l.outcome if l.outcome in ('Draw','Over','Under') else l.outcome.title(),book=name,odds=l.odds,point=l.point,updated=l.updated.isoformat(),provider=src,region=region))
             if all(l['provider']=='oddsapi' for l in legs): continue
             results.append(dict(event_id=arb.event_id,event_name=arb.event_name,sport=arb.sport,market=arb.market,point=arb.point,commence=start.isoformat(),roi_pct=arb.roi_pct,oldest_quote=arb.oldest_quote.isoformat(),legs=legs,scope='Canadian research — settlement and province not verified'))
-    return {'results':sorted(results,key=lambda x:-x['roi_pct']),'matched_events':matched,'candidate_prices':comparisons,'rejected_prices':rejected, 'rejection_reasons':dict(reasons), 'other_exclusions':dict(exclusions), 'usable_books':sorted(usable_books), 'usable_prices_by_source':dict(usable_sources), 'coverage':[dict(sport=s,market=m,prices=c['prices'],events=len(c['events']),books=len(c['books'])) for (s,m),c in sorted(coverage.items())], 'comparisons':sorted(views,key=lambda x:x['implied_pct'])[:200], 'comparison_count':len(views), 'outcome_rejections_by_book_market':[dict(provider=p,market=m,book=b,count=n) for (p,m,b),n in reject_counts.most_common()], 'outcome_rejection_samples':[sample for mk in sorted(reject_samples) for sample in reject_samples[mk]]}
+    return {'results':sorted(results,key=lambda x:-x['roi_pct']),'matched_events':matched,'candidate_prices':comparisons,'rejected_prices':rejected, 'rejection_reasons':dict(reasons), 'other_exclusions':dict(exclusions), 'usable_books':sorted(usable_books), 'usable_prices_by_source':dict(usable_sources), 'coverage':[dict(sport=s,market=m,prices=c['prices'],events=len(c['events']),books=len(c['books'])) for (s,m),c in sorted(coverage.items())], 'comparisons':sorted(views,key=lambda x:x['implied_pct'])[:200], 'comparison_count':len(views), 'league_mapping_diagnostics':[dict(provider=p,sport_key=s,competition_key=c,league=l,status=reason,count=n) for (p,s,c,l,reason),n in league_diagnostics.most_common(100)], 'outcome_rejections_by_book_market':[dict(provider=p,market=m,book=b,count=n) for (p,m,b),n in reject_counts.most_common()], 'outcome_rejection_samples':[sample for mk in sorted(reject_samples) for sample in reject_samples[mk]]}

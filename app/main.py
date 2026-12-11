@@ -440,7 +440,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
                                  timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi)
         narrow={m[6:] for m in (chosen_markets or set()) if m.startswith('relay:') and kind(m[6:])}
         if chosen_markets and ('relay_all' in chosen_markets or narrow):
-            extra = analyze_relay(batches, selected, leagues, timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi, market_keys=None if 'relay_all' in chosen_markets else narrow)
+            extra = analyze_relay(batches, selected, leagues, timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi, market_keys=None if 'relay_all' in chosen_markets else narrow, base=list(base.quotes) if base else [])
             result['results'] = sorted(result['results']+extra['results'], key=lambda x:-x['roi_pct'])
             result['comparisons'] = sorted(result['comparisons']+extra['comparisons'], key=lambda x:x['implied_pct'])[:200]
             result['candidate_prices'] += extra['candidate_prices']
