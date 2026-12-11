@@ -24,6 +24,7 @@ from .coverage import Coverage, CoverageError
 from .directory import directory
 from .combined import combined_research
 from .advanced import analyze, market_kind, stamp
+from .relay_advanced import analyze_relay
 import re
 from typing import Optional
 from pydantic import BaseModel, Field
@@ -432,9 +433,21 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
                             markets: Optional[str] = None, min_roi: float = Query(0, ge=0)):
         base = scanners.get('oddsapi')
         batches = [{'provider':p, **snap} for (p, _, _), snap in list(coverage.batches.items())]
-        return combined_research(list(base.quotes) if base else [], batches,
-                                 parse_books(books), parse_books(sports), parse_books(markets),
+        selected, leagues, chosen_markets = parse_books(books), parse_books(sports), parse_books(markets)
+        result = combined_research(list(base.quotes) if base else [], batches,
+                                 selected, leagues, chosen_markets,
                                  timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi)
+        if chosen_markets and 'relay_all' in chosen_markets:
+            extra = analyze_relay(batches, selected, leagues, timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi)
+            result['results'] = sorted(result['results']+extra['results'], key=lambda x:-x['roi_pct'])
+            result['comparisons'] = sorted(result['comparisons']+extra['comparisons'], key=lambda x:x['implied_pct'])[:200]
+            result['candidate_prices'] += extra['candidate_prices']
+            result['usable_books'] = sorted(set(result['usable_books'])|set(extra['usable_books']))
+            result['coverage'] += extra['coverage']
+            result['rejection_reasons'].update(extra['rejection_reasons'])
+            result['rejected_prices'] += sum(extra['rejection_reasons'].values())
+            result['advanced_prices'] = extra['candidate_prices']
+        return result
 
     # Advanced requests are explicit, scoped to one event and guarded by confirmed quota.
     def advanced_source(sport, event_id=None):
@@ -502,7 +515,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
 
     @app.post('/api/coverage/quote')
     def coverage_quote(sport: str, market: str = 'h2h'):
-        if market not in ('h2h','spreads','totals'):
+        if market not in ('h2h','spreads','totals','all'):
             raise HTTPException(400, 'Unsupported market')
         try:
             q = coverage.quote(sport, market)

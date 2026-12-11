@@ -57,7 +57,7 @@ def parse_relay(data):
                     if o.get('suspended') or e.get('in_play') or b.get('region') not in (None,'ca','on'): continue
                     r=row(book,e.get('event_name') or away+' @ '+home,e.get('sport_key',''),m['key'],o.get('name'),o.get('price'),b.get('last_read'),e.get('commence_time'),'Ontario-labelled' if 'ontario' in book.lower() else 'Canadian feed; province unverified',o.get('point'))
                     if r:
-                        r.update(event_id=e.get('id') or e.get('event_id'), home=home, away=away, competition=e.get('competition_key'), book_key=b.get('key'), source_region=b.get('region'), side=o.get('side'))
+                        r.update(event_id=e.get('id') or e.get('event_id'), home=home, away=away, competition=e.get('competition_key'), book_key=b.get('key'), source_region=b.get('region'), side=o.get('side'), subject=o.get('description') or o.get('player_name') or o.get('player'))
                         out.append(r)
     return out
 
@@ -76,13 +76,15 @@ class Coverage:
         return r.json()
     def relay_params(self,sport,market):
         if sport not in RELAY_SPORTS: raise CoverageError('Unsupported trial sport')
-        return {'region':'ca','sports':sport,'markets':{'h2h':'h2h','spreads':'handicap','totals':'over_under'}[market],'limit':100,'oddsFormat':'decimal','includeReadTimes':'true'}
+        params = {'region':'ca','sports':sport,'limit':100,'oddsFormat':'decimal','includeReadTimes':'true'}
+        if market != 'all': params['markets']={'h2h':'h2h','spreads':'handicap','totals':'over_under'}[market]
+        return params
     def quote(self,sport,market):
         if not self.keys['oddsrelay']: raise CoverageError('Configure ODDSRELAY_KEY first')
         return self.get('oddsrelay','/v2/odds/raw',{**self.relay_params(sport,market),'quote':'true'})
     def fetch(self,p,sport,market,max_tokens):
         if p not in self.keys or not self.keys[p]: raise CoverageError('Provider key is not configured')
-        if market not in ('h2h','spreads','totals'): raise CoverageError('Unsupported market')
+        if market not in ('h2h','spreads','totals') and not (p=='oddsrelay' and market=='all'): raise CoverageError('Unsupported market')
         if not self.lock.acquire(False): raise CoverageError('Trial request already running')
         try:
             if p=='pingodds':
@@ -96,5 +98,15 @@ class Coverage:
                 if cost is None or cost>max_tokens or remaining is None or cost>remaining: raise CoverageError('Token quote exceeds cap or confirmed balance; no paid data call made')
                 data=self.get(p,'/v2/odds/raw',params); rows=parse_relay(data); partial=bool(data.get('meta',{}).get('next_cursor'))
             summary={'fetched_at':datetime.now(timezone.utc).isoformat(),'books':sorted({r['book'] for r in rows}),'prices':len(rows),'events':len({(r['event_name'],r['commence']) for r in rows}),'partial':partial,'sport':sport,'market':market,'quota':self.quotas.get(p)}
-            result={'summary':summary,'rows':rows}; self.snapshots[p]=result; self.batches[(p,sport,market)]=result; return result
+            result={'summary':summary,'rows':rows}; self.snapshots[p]=result
+            # Broad snapshots replace narrower ones for the same provider/league, to avoid double-counting.
+            if market=='all':
+                for k in list(self.batches):
+                    if k[:2]==(p,sport): self.batches.pop(k,None)
+            else:
+                old=self.batches.get((p,sport,'all'))
+                if old:
+                    raw_key={'h2h':'h2h','spreads':'handicap','totals':'over_under'}[market]
+                    self.batches[(p,sport,'all')]={**old,'rows':[r for r in old['rows'] if r['market']!=raw_key]}
+            self.batches[(p,sport,market)]=result; return result
         finally: self.lock.release()
