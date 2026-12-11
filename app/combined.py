@@ -60,28 +60,30 @@ def _nhl_aliases():
 
 NHL = _nhl_aliases()
 
-# Explicit code + nickname aliases, scoped by league. No city-only or fuzzy
-# matches for these leagues; unobserved live provider formats remain unverified.
+# Explicit aliases, scoped by league. No city-only or fuzzy matching.
+# NFL nickname-only and NY/LA forms are supported by recorded provider examples.
 OTHER_TEAMS = {
     'basketball_nba': """ATL|Atlanta Hawks;BOS|Boston Celtics;BKN BRK|Brooklyn Nets;CHA|Charlotte Hornets;CHI|Chicago Bulls;CLE|Cleveland Cavaliers;DAL|Dallas Mavericks;DEN|Denver Nuggets;DET|Detroit Pistons;GS GSW|Golden State Warriors;HOU|Houston Rockets;IND|Indiana Pacers;LAC|Los Angeles Clippers;LAL|Los Angeles Lakers;MEM|Memphis Grizzlies;MIA|Miami Heat;MIL|Milwaukee Bucks;MIN|Minnesota Timberwolves;NO NOP|New Orleans Pelicans;NY NYK|New York Knicks;OKC|Oklahoma City Thunder;ORL|Orlando Magic;PHI|Philadelphia 76ers;PHX PHO|Phoenix Suns;POR|Portland Trail Blazers;SAC|Sacramento Kings;SA SAS|San Antonio Spurs;TOR|Toronto Raptors;UTA UTH|Utah Jazz;WAS WSH|Washington Wizards""",
-    'americanfootball_nfl': """ARI|Arizona Cardinals;ATL|Atlanta Falcons;BAL|Baltimore Ravens;BUF|Buffalo Bills;CAR|Carolina Panthers;CHI|Chicago Bears;CIN|Cincinnati Bengals;CLE|Cleveland Browns;DAL|Dallas Cowboys;DEN|Denver Broncos;DET|Detroit Lions;GB GNB|Green Bay Packers;HOU|Houston Texans;IND|Indianapolis Colts;JAX JAC|Jacksonville Jaguars;KC KCC|Kansas City Chiefs;LV LVR|Las Vegas Raiders;LAC|Los Angeles Chargers;LAR|Los Angeles Rams;MIA|Miami Dolphins;MIN|Minnesota Vikings;NE NEP|New England Patriots;NO NOS|New Orleans Saints;NYG|New York Giants;NYJ|New York Jets;PHI|Philadelphia Eagles;PIT|Pittsburgh Steelers;SF SFO|San Francisco 49ers;SEA|Seattle Seahawks;TB TBB|Tampa Bay Buccaneers;TEN|Tennessee Titans;WAS WSH|Washington Commanders""",
+    'americanfootball_nfl': """ARI|Arizona Cardinals;ATL|Atlanta Falcons;BAL|Baltimore Ravens;BUF|Buffalo Bills;CAR|Carolina Panthers;CHI|Chicago Bears;CIN|Cincinnati Bengals;CLE|Cleveland Browns;DAL|Dallas Cowboys;DEN|Denver Broncos;DET|Detroit Lions;GB GNB|Green Bay Packers;HOU|Houston Texans;IND|Indianapolis Colts;JAX JAC|Jacksonville Jaguars;KC KCC|Kansas City Chiefs;LV LVR|Las Vegas Raiders;LA LAC|Los Angeles Chargers;LA LAR|Los Angeles Rams;MIA|Miami Dolphins;MIN|Minnesota Vikings;NE NEP|New England Patriots;NO NOS|New Orleans Saints;NY NYG|New York Giants;NY NYJ|New York Jets;PHI|Philadelphia Eagles;PIT|Pittsburgh Steelers;SF SFO|San Francisco 49ers;SEA|Seattle Seahawks;TB TBB|Tampa Bay Buccaneers;TEN|Tennessee Titans;WAS WSH|Washington Commanders""",
     'baseball_mlb': """ARI AZ|Arizona Diamondbacks;ATL|Atlanta Braves;BAL|Baltimore Orioles;BOS|Boston Red Sox;CHC|Chicago Cubs;CWS CHW|Chicago White Sox;CIN|Cincinnati Reds;CLE|Cleveland Guardians;COL|Colorado Rockies;DET|Detroit Tigers;HOU|Houston Astros;KC KCR|Kansas City Royals;LAA|Los Angeles Angels;LAD|Los Angeles Dodgers;MIA|Miami Marlins;MIL|Milwaukee Brewers;MIN|Minnesota Twins;NYM|New York Mets;NYY|New York Yankees;PHI|Philadelphia Phillies;PIT|Pittsburgh Pirates;SD SDP|San Diego Padres;SF SFG|San Francisco Giants;SEA|Seattle Mariners;STL|St Louis Cardinals;TB TBR|Tampa Bay Rays;TEX|Texas Rangers;TOR|Toronto Blue Jays;WSH WAS|Washington Nationals""",
 }
 
 def _other_aliases():
     maps={}
     for league,rows in OTHER_TEAMS.items():
-        aliases={}
+        candidates=defaultdict(set)
         for row in rows.split(';'):
             codes, full=row.split('|'); canonical=norm(full)
             # Codes are explicit, and any suffix must be an exact trailing
             # segment of the full name. No single-city aliases are generated.
             words=canonical.split()
-            aliases[canonical]=canonical
+            candidates[canonical].add(canonical)
+            if league=='americanfootball_nfl':
+                candidates[words[-1]].add(canonical)
             for code in codes.split():
                 for i in range(1,len(words)):
-                    aliases[norm(code+' '+' '.join(words[i:]))]=canonical
-        maps[league]=aliases
+                    candidates[norm(code+' '+' '.join(words[i:]))].add(canonical)
+        maps[league]={alias:next(iter(teams)) for alias,teams in candidates.items() if len(teams)==1}
     return maps
 
 OTHER_ALIASES=_other_aliases()
@@ -138,14 +140,17 @@ def convert_outcome(r,league,home,away,market,source=None):
         if not math.isfinite(p) or (line is not None and float(line)!=p): return None
     except (TypeError,ValueError): return None
     if market=='totals': return label.title(),p
-    # Positional labels are enabled only for the recorded OddsRelay NHL format.
-    # Require explicit ordered participants and an agreeing structured handicap.
-    # Never infer a side from the handicap sign or from alphabetical ordering.
+    # OddsRelay's observed NHL and NFL positional formats; NBA support is
+    # tested with synthetic fixtures only. Require explicit ordered participants,
+    # the league's unit and an agreeing structured handicap. Never infer a side
+    # from the handicap sign or from alphabetical ordering.
     if norm(label) in ('home','away'):
-        if source!='oddsrelay' or league!='icehockey_nhl' or market!='spreads': return None
-        if not re.fullmatch(r'(home|away)\s+[+-]\d+(?:\.\d+)?\s+goals',raw,re.I): return None
+        if source!='oddsrelay' or market!='spreads' or league not in ('icehockey_nhl','americanfootball_nfl','basketball_nba'): return None
+        unit_name=expected_unit(league)
+        if not re.fullmatch(r'(home|away)\s+[+-]\d+(?:\.\d+)?\s+'+unit_name,raw,re.I): return None
         if point is None or home==away or not home or not away: return None
-        if home not in NHL.values() or away not in NHL.values(): return None
+        known=NHL if league=='icehockey_nhl' else OTHER_ALIASES[league]
+        if home not in known.values() or away not in known.values(): return None
         # Reject conflicting event orientation when an explicit away @ home label is present.
         eh,ea=teams_from_name(str(r.get('event_name') or ''))
         if eh and ea and (team(eh,league),team(ea,league))!=(home,away): return None

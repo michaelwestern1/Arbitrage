@@ -42,8 +42,9 @@ def test_sport_units_and_conflicts(league,home,away,label,unit):
     assert convert_outcome({'outcome':label+' -1.5 '+wrong,'point':-1.5},league,home,away,'spreads') is None
     assert convert_outcome({'outcome':label+' -1.5 '+unit,'point':1.5},league,home,away,'spreads') is None
     assert convert_outcome({'outcome':'Over 5.5 '+wrong},league,home,away,'totals') is None
-    # Other leagues' positional formats are intentionally not assumed from NHL.
-    assert convert_outcome({'outcome':'Home -1.5 '+unit,'point':-1.5},league,home,away,'spreads',source='oddsrelay') is None
+    # V23 adds NFL and synthetic NBA positional support; MLB and soccer remain unsupported.
+    expected=(home,-1.5) if league in ('americanfootball_nfl','basketball_nba') else None
+    assert convert_outcome({'outcome':'Home -1.5 '+unit,'point':-1.5},league,home,away,'spreads',source='oddsrelay')==expected
 
 @pytest.mark.parametrize('league,rawleague,home,away,h_alias,a_alias',[
  ('basketball_nba','basketball_usa_nba','Los Angeles Lakers','Boston Celtics','LAL Lakers','BOS Celtics'),

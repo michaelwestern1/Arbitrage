@@ -1,0 +1,653 @@
+[
+  {
+    "market": "h2h",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Bengals",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Chiefs",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Washington Commanders",
+    "away": "Houston Texans",
+    "outcome": "Commanders",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Washington Commanders",
+    "away": "Houston Texans",
+    "outcome": "Texans",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Carolina Panthers",
+    "away": "New Orleans Saints",
+    "outcome": "Panthers",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Carolina Panthers",
+    "away": "New Orleans Saints",
+    "outcome": "Saints",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Detroit Lions",
+    "away": "Tennessee Titans",
+    "outcome": "Lions",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Detroit Lions",
+    "away": "Tennessee Titans",
+    "outcome": "Titans",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Baltimore Ravens",
+    "away": "Tampa Bay Buccaneers",
+    "outcome": "Buccaneers",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Baltimore Ravens",
+    "away": "Tampa Bay Buccaneers",
+    "outcome": "Ravens",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Miami Dolphins",
+    "away": "Chicago Bears",
+    "outcome": "Bears",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Miami Dolphins",
+    "away": "Chicago Bears",
+    "outcome": "Dolphins",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Cleveland Browns",
+    "away": "Atlanta Falcons",
+    "outcome": "Browns",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Cleveland Browns",
+    "away": "Atlanta Falcons",
+    "outcome": "Falcons",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Philadelphia Eagles",
+    "away": "Indianapolis Colts",
+    "outcome": "Colts",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Philadelphia Eagles",
+    "away": "Indianapolis Colts",
+    "outcome": "Eagles",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "New York Jets",
+    "away": "Denver Broncos",
+    "outcome": "NY Jets",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "New York Jets",
+    "away": "Denver Broncos",
+    "outcome": "NY Jets",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "New York Jets",
+    "away": "Denver Broncos",
+    "outcome": "Broncos",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "New York Jets",
+    "away": "Denver Broncos",
+    "outcome": "Jets",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Las Vegas Raiders",
+    "away": "Los Angeles Chargers",
+    "outcome": "LA Chargers",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Las Vegas Raiders",
+    "away": "Los Angeles Chargers",
+    "outcome": "LA Chargers",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Las Vegas Raiders",
+    "away": "Los Angeles Chargers",
+    "outcome": "LA Chargers",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Las Vegas Raiders",
+    "away": "Los Angeles Chargers",
+    "outcome": "Chargers",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Las Vegas Raiders",
+    "away": "Los Angeles Chargers",
+    "outcome": "Raiders",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Seattle Seahawks",
+    "away": "New York Giants",
+    "outcome": "NY Giants",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Seattle Seahawks",
+    "away": "New York Giants",
+    "outcome": "NY Giants",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Seattle Seahawks",
+    "away": "New York Giants",
+    "outcome": "Giants",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Seattle Seahawks",
+    "away": "New York Giants",
+    "outcome": "Seahawks",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "San Francisco 49ers",
+    "away": "Los Angeles Rams",
+    "outcome": "LA Rams",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "San Francisco 49ers",
+    "away": "Los Angeles Rams",
+    "outcome": "LA Rams",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "San Francisco 49ers",
+    "away": "Los Angeles Rams",
+    "outcome": "LA Rams",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "San Francisco 49ers",
+    "away": "Los Angeles Rams",
+    "outcome": "49ers",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "San Francisco 49ers",
+    "away": "Los Angeles Rams",
+    "outcome": "Rams",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Green Bay Packers",
+    "away": "Buffalo Bills",
+    "outcome": "Bills",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Green Bay Packers",
+    "away": "Buffalo Bills",
+    "outcome": "Packers",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Jacksonville Jaguars",
+    "away": "Pittsburgh Steelers",
+    "outcome": "Jaguars",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Jacksonville Jaguars",
+    "away": "Pittsburgh Steelers",
+    "outcome": "Steelers",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Los Angeles Chargers",
+    "away": "San Francisco 49ers",
+    "outcome": "LA Chargers",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Los Angeles Chargers",
+    "away": "San Francisco 49ers",
+    "outcome": "LA Chargers",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "New York Giants",
+    "away": "Cleveland Browns",
+    "outcome": "NY Giants",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Arizona Cardinals",
+    "away": "New York Jets",
+    "outcome": "NY Jets",
+    "point": null
+  },
+  {
+    "market": "h2h",
+    "home": "Los Angeles Rams",
+    "away": "Dallas Cowboys",
+    "outcome": "LA Rams",
+    "point": null
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -2.5 Points",
+    "point": -2.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Home +2.5 Points",
+    "point": 2.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +0.5 Points",
+    "point": 0.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +1 Points",
+    "point": 1.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +1.5 Points",
+    "point": 1.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +2 Points",
+    "point": 2.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +2.5 Points",
+    "point": 2.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +3 Points",
+    "point": 3.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +3.5 Points",
+    "point": 3.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +4 Points",
+    "point": 4.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +4.5 Points",
+    "point": 4.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +5 Points",
+    "point": 5.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +5.5 Points",
+    "point": 5.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +6 Points",
+    "point": 6.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +6.5 Points",
+    "point": 6.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +7 Points",
+    "point": 7.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +7.5 Points",
+    "point": 7.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +8 Points",
+    "point": 8.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away +8.5 Points",
+    "point": 8.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -0.5 Points",
+    "point": -0.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -1 Points",
+    "point": -1.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -1.5 Points",
+    "point": -1.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -10 Points",
+    "point": -10.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -10.5 Points",
+    "point": -10.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -11 Points",
+    "point": -11.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -11.5 Points",
+    "point": -11.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -12 Points",
+    "point": -12.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -12.5 Points",
+    "point": -12.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -13 Points",
+    "point": -13.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -13.5 Points",
+    "point": -13.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -2 Points",
+    "point": -2.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -2.5 Points",
+    "point": -2.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -3 Points",
+    "point": -3.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -3.5 Points",
+    "point": -3.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -4 Points",
+    "point": -4.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -4.5 Points",
+    "point": -4.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -5 Points",
+    "point": -5.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -5.5 Points",
+    "point": -5.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -6 Points",
+    "point": -6.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -6.5 Points",
+    "point": -6.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -7 Points",
+    "point": -7.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -7.5 Points",
+    "point": -7.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -8 Points",
+    "point": -8.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -8.5 Points",
+    "point": -8.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -9 Points",
+    "point": -9.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Away -9.5 Points",
+    "point": -9.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Home +0.5 Points",
+    "point": 0.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Home +1 Points",
+    "point": 1.0
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Home +1.5 Points",
+    "point": 1.5
+  },
+  {
+    "market": "spreads",
+    "home": "Cincinnati Bengals",
+    "away": "Kansas City Chiefs",
+    "outcome": "Home +10 Points",
+    "point": 10.0
+  }
+]
