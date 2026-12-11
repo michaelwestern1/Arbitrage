@@ -25,11 +25,40 @@ LEAGUES = {
  'soccer_italy_serie_a':'soccer_italy_serie_a','soccer_france_ligue_one':'soccer_france_ligue_one',
  'tennis_atp':'tennis_atp','tennis_wta':'tennis_wta',
 }
-# Explicit city aliases only for unambiguous NHL franchises. No fuzzy matching.
-NHL = {'anaheim':'anaheim ducks','boston':'boston bruins','buffalo':'buffalo sabres','calgary':'calgary flames','carolina':'carolina hurricanes','chicago':'chicago blackhawks','colorado':'colorado avalanche','columbus':'columbus blue jackets','dallas':'dallas stars','detroit':'detroit red wings','edmonton':'edmonton oilers','florida':'florida panthers','los angeles':'los angeles kings','la kings':'los angeles kings','minnesota':'minnesota wild','montreal':'montreal canadiens','nashville':'nashville predators','new jersey':'new jersey devils','ny islanders':'new york islanders','ny rangers':'new york rangers','ottawa':'ottawa senators','philadelphia':'philadelphia flyers','pittsburgh':'pittsburgh penguins','san jose':'san jose sharks','seattle':'seattle kraken','st louis':'st louis blues','tampa bay':'tampa bay lightning','toronto':'toronto maple leafs','vancouver':'vancouver canucks','vegas':'vegas golden knights','washington':'washington capitals','winnipeg':'winnipeg jets'}
+# Explicit NHL aliases only; no fuzzy matching or generic home/away inference.
+# Each record has a city, nickname, and recognized provider abbreviations.
+NHL_TEAMS = (
+    ('anaheim','ducks','ANA'), ('boston','bruins','BOS'),
+    ('buffalo','sabres','BUF'), ('calgary','flames','CGY CAL'),
+    ('carolina','hurricanes','CAR'), ('chicago','blackhawks','CHI'),
+    ('colorado','avalanche','COL'), ('columbus','blue jackets','CBJ CLB'),
+    ('dallas','stars','DAL'), ('detroit','red wings','DET'),
+    ('edmonton','oilers','EDM'), ('florida','panthers','FLA'),
+    ('los angeles','kings','LA LAK'), ('minnesota','wild','MIN'),
+    ('montreal','canadiens','MTL MON'), ('nashville','predators','NSH NAS'),
+    ('new jersey','devils','NJ NJD'), ('new york','islanders','NY NYI'),
+    ('new york','rangers','NY NYR'), ('ottawa','senators','OTT'),
+    ('philadelphia','flyers','PHI'), ('pittsburgh','penguins','PIT'),
+    ('san jose','sharks','SJ SJS'), ('seattle','kraken','SEA'),
+    ('st louis','blues','STL'), ('tampa bay','lightning','TB TBL'),
+    ('toronto','maple leafs','TOR'), ('utah','mammoth','UTA UTH'),
+    ('vancouver','canucks','VAN'), ('vegas','golden knights','VGK VGS'),
+    ('washington','capitals','WSH WAS'), ('winnipeg','jets','WPG WIN'),
+)
 
 def norm(s):
     return ' '.join(re.findall(r'[a-z0-9]+', ''.join(c for c in unicodedata.normalize('NFKD',str(s or '').lower()) if not unicodedata.combining(c))))
+
+def _nhl_aliases():
+    candidates=defaultdict(set)
+    for city,nickname,codes in NHL_TEAMS:
+        canonical=f'{city} {nickname}'
+        for alias in (canonical,city,nickname,*(f'{code} {nickname}' for code in codes.split())):
+            candidates[norm(alias)].add(canonical)
+    # A shared city (New York) is not a team identity.
+    return {alias:next(iter(teams)) for alias,teams in candidates.items() if len(teams)==1}
+
+NHL = _nhl_aliases()
 
 def team(s,league):
     n=norm(s)
@@ -83,7 +112,7 @@ def convert_outcome(r,league,home,away,market):
 def combined_research(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(minutes=10),now=None,min_roi=0):
     now=now or datetime.now(timezone.utc)
     allowed=lambda b: selected is None or book_id(b) in selected
-    groups={}; rejected=0; reasons=Counter(); exclusions=Counter(); reject_counts=Counter(); reject_samples=[]
+    groups={}; rejected=0; reasons=Counter(); exclusions=Counter(); reject_counts=Counter(); reject_samples=defaultdict(list)
     def add_event(source,eid,league,h,a,start,name):
         key=(source,str(eid),league)
         h,a=team(h,league),team(a,league)
@@ -130,8 +159,8 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
             if not o:
                 rejected+=1; reasons['Unrecognized outcome or line']+=1
                 reject_counts[(source,str(r.get('market','')),str(b))]+=1
-                if len(reject_samples)<50:
-                    reject_samples.append({'provider':source,'market':str(r.get('market',''))[:100], 'book':str(b)[:100], 'event':str(r.get('event_name',''))[:200], 'outcome':str(r.get('outcome',''))[:200], 'point':str(r.get('point'))[:80], 'reason':'Unrecognized outcome or line'})
+                if len(reject_samples[mk])<50:
+                    reject_samples[mk].append({'provider':source,'market':str(r.get('market',''))[:100], 'book':str(b)[:100], 'event':str(r.get('event_name',''))[:200], 'outcome':str(r.get('outcome',''))[:200], 'point':str(r.get('point'))[:80], 'reason':'Unrecognized outcome or line'})
                 continue
             try: price=float(r['odds'])
             except (ValueError,TypeError,KeyError): continue
@@ -202,4 +231,4 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
                 legs.append(dict(outcome=l.outcome if l.outcome in ('Draw','Over','Under') else l.outcome.title(),book=name,odds=l.odds,point=l.point,updated=l.updated.isoformat(),provider=src,region=region))
             if all(l['provider']=='oddsapi' for l in legs): continue
             results.append(dict(event_id=arb.event_id,event_name=arb.event_name,sport=arb.sport,market=arb.market,point=arb.point,commence=start.isoformat(),roi_pct=arb.roi_pct,oldest_quote=arb.oldest_quote.isoformat(),legs=legs,scope='Canadian research — settlement and province not verified'))
-    return {'results':sorted(results,key=lambda x:-x['roi_pct']),'matched_events':matched,'candidate_prices':comparisons,'rejected_prices':rejected, 'rejection_reasons':dict(reasons), 'other_exclusions':dict(exclusions), 'usable_books':sorted(usable_books), 'usable_prices_by_source':dict(usable_sources), 'coverage':[dict(sport=s,market=m,prices=c['prices'],events=len(c['events']),books=len(c['books'])) for (s,m),c in sorted(coverage.items())], 'comparisons':sorted(views,key=lambda x:x['implied_pct'])[:200], 'comparison_count':len(views), 'outcome_rejections_by_book_market':[dict(provider=p,market=m,book=b,count=n) for (p,m,b),n in reject_counts.most_common()], 'outcome_rejection_samples':reject_samples}
+    return {'results':sorted(results,key=lambda x:-x['roi_pct']),'matched_events':matched,'candidate_prices':comparisons,'rejected_prices':rejected, 'rejection_reasons':dict(reasons), 'other_exclusions':dict(exclusions), 'usable_books':sorted(usable_books), 'usable_prices_by_source':dict(usable_sources), 'coverage':[dict(sport=s,market=m,prices=c['prices'],events=len(c['events']),books=len(c['books'])) for (s,m),c in sorted(coverage.items())], 'comparisons':sorted(views,key=lambda x:x['implied_pct'])[:200], 'comparison_count':len(views), 'outcome_rejections_by_book_market':[dict(provider=p,market=m,book=b,count=n) for (p,m,b),n in reject_counts.most_common()], 'outcome_rejection_samples':[sample for mk in sorted(reject_samples) for sample in reject_samples[mk]]}

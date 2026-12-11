@@ -114,3 +114,15 @@ outcome rejection counts by provider, market and book, plus up to 50 input
 examples from the in-memory snapshot. No extra requests or token charges are
 introduced. The actual cause of the missing third-party comparison cannot be
 confirmed without the original provider payload and contemporaneous prices.
+
+### V20 — NHL team identity and diagnostic samples
+
+Normalize explicit NHL city, nickname and abbreviation aliases before matching
+fixtures and outcomes. The supplied moneyline rejection examples are regression
+fixtures. Shared city names, conflicting handicap values, other leagues and
+unknown outcome labels are not guessed or fuzzily matched. Diagnostic examples
+are capped at 50 per standard market rather than 50 across all markets; this
+prevents moneyline errors from hiding handicap examples. No additional provider
+requests, changes to token budgets, or regional/settlement verification changes.
+The recorded rejection examples did not include handicap payloads; any remaining
+spread failures require inspecting those examples before further parser changes.
