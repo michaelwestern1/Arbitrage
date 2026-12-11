@@ -23,6 +23,26 @@ def numeric(v):
         return n if math.isfinite(n) else None
     except (TypeError,ValueError): return None
 
+def token_count(value):
+    """Reject missing, negative or fractional provider counts."""
+    if isinstance(value, bool): return None
+    n=numeric(value)
+    return int(n) if n is not None and n>=0 and n.is_integer() else None
+
+def quote_check(q, cap):
+    cost=token_count(q.get('cost'))
+    remaining=token_count(q.get('remaining'))
+    unlimited=q.get('remaining')=='unlimited'
+    if cost is None:
+        return 'invalid_cost', 'Provider did not return a valid token cost'
+    if remaining is None and not unlimited:
+        return 'invalid_balance', 'Provider did not return a valid token balance'
+    if not unlimited and cost>remaining:
+        return 'balance', f'Insufficient account balance: quoted {cost:,} tokens; balance {remaining:,}'
+    if cost>cap:
+        return 'budget', f'Per-scan budget too low: quoted {cost:,} tokens; available budget {cap:,}'
+    return 'ok', 'Quote within budget and balance'
+
 def row(book, event, sport, market, outcome, price, updated, commence, region, point=None):
     p=numeric(price)
     if p is None or p<=1 or not outcome or not book: return None
@@ -76,17 +96,25 @@ class Coverage:
         return r.json()
     def relay_params(self,sport,market):
         if sport not in RELAY_SPORTS: raise CoverageError('Unsupported trial sport')
+        if market not in ('h2h','spreads','totals','all'): raise CoverageError('Unsupported market')
         params = {'region':'ca','sports':sport,'limit':100,'oddsFormat':'decimal','includeReadTimes':'true'}
         if market != 'all': params['markets']={'h2h':'h2h','spreads':'handicap','totals':'over_under'}[market]
         return params
     def quote(self,sport,market):
         if not self.keys['oddsrelay']: raise CoverageError('Configure ODDSRELAY_KEY first')
-        return self.get('oddsrelay','/v2/odds/raw',{**self.relay_params(sport,market),'quote':'true'})
+        q=self.get('oddsrelay','/v2/odds/raw',{**self.relay_params(sport,market),'quote':'true'})
+        if not isinstance(q,dict): raise CoverageError('Invalid provider quote response')
+        return q
+    def quote_preview(self,sport,market):
+        if not self.lock.acquire(False): raise CoverageError('Provider request already running')
+        try: return self.quote(sport,market)
+        finally: self.lock.release()
     def fetch(self,p,sport,market,max_tokens):
         if p not in self.keys or not self.keys[p]: raise CoverageError('Provider key is not configured')
         if market not in ('h2h','spreads','totals') and not (p=='oddsrelay' and market=='all'): raise CoverageError('Unsupported market')
         if not self.lock.acquire(False): raise CoverageError('Trial request already running')
         try:
+            billing=None
             if p=='pingodds':
                 if sport not in PING_LEAGUES: raise CoverageError('Unsupported PingOdds league')
                 data=self.get(p,'/v2/odds',{'league':sport,'markets':market,'books':','.join(PING_BOOKS)})
@@ -94,10 +122,16 @@ class Coverage:
             else:
                 params=self.relay_params(sport,market)
                 q=self.quote(sport,market)
-                cost=numeric(q.get('cost')); remaining=numeric(q.get('remaining'))
-                if cost is None or cost>max_tokens or remaining is None or cost>remaining: raise CoverageError('Token quote exceeds cap or confirmed balance; no paid data call made')
-                data=self.get(p,'/v2/odds/raw',params); rows=parse_relay(data); partial=bool(data.get('meta',{}).get('next_cursor'))
+                code,message=quote_check(q,max_tokens)
+                if code!='ok': raise CoverageError(message+'; no data call made')
+                # Clear the quote header receipt before requesting the actual data.
+                self.quotas.pop(p,None)
+                data=self.get(p,'/v2/odds/raw',params)
+                receipt=self.quotas.get(p,{})
+                billing={'quoted_tokens':token_count(q.get('cost')), 'actual_tokens':token_count(receipt.get('cost')), 'remaining':receipt.get('remaining'), 'rate_card':q.get('rate_card')}
+                rows=parse_relay(data); partial=bool(data.get('meta',{}).get('next_cursor'))
             summary={'fetched_at':datetime.now(timezone.utc).isoformat(),'books':sorted({r['book'] for r in rows}),'prices':len(rows),'events':len({(r['event_name'],r['commence']) for r in rows}),'partial':partial,'sport':sport,'market':market,'quota':self.quotas.get(p)}
+            if billing is not None: summary['billing']=billing
             result={'summary':summary,'rows':rows}; self.snapshots[p]=result
             # Broad snapshots replace narrower ones for the same provider/league, to avoid double-counting.
             if market=='all':

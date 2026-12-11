@@ -81,3 +81,7 @@ Select **Filters → Markets → Advanced markets (Canadian feeds)** to request 
 Advanced comparisons appear in Canadian research results, with player names and lines and the existing calculator. They use OddsRelay-only data for recognized exact market keys; standard markets continue to use the existing cross-provider matching. The separate individual-event Ontario advanced feature remains available. This is not full cross-provider advanced-market matching. Region, settlement and provider-specific rules are not independently verified. Some market keys, ambiguous names, whole-number lines, two-way period winners, incomplete groups and unsupported outcome formats are excluded. All configured and selected Canadian directory books can contribute when the provider actually returns a compatible quote, but no guarantee of all books or markets returning data, live opportunity counts, or execution is made. No betting automation.
 
 Tests use mocked data and do not consume credits. Validate actual schema and availability using a recorded response before assuming coverage.
+
+### V17 — OddsRelay billing diagnostics
+
+Use **Check token cost** to request free provider quotes for the selected requests, without fetching odds. The table reports quoted tokens, confirmed balance, budget/balance rejection reasons and actual billed tokens (from X-Tokens-Cost on the data response). Unknown charges are not reported as zero. Existing cap and server-side re-quote checks stay in place. Quoted total is not a guarantee of a future charge.

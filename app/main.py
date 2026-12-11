@@ -518,7 +518,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         if market not in ('h2h','spreads','totals','all'):
             raise HTTPException(400, 'Unsupported market')
         try:
-            q = coverage.quote(sport, market)
+            q = coverage.quote_preview(sport, market)
             return {k:q.get(k) for k in ('cost','remaining','rate_card')}
         except CoverageError as e:
             raise HTTPException(400, str(e)) from None
