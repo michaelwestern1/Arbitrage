@@ -15,6 +15,7 @@ from .regions import classify_book
 LEAGUES = {
  'ice_hockey_nhl':'icehockey_nhl', 'icehockey_nhl':'icehockey_nhl',
  'basketball_usa_nba':'basketball_nba', 'basketball_nba':'basketball_nba',
+ 'basketball_usa_nba_competition':'basketball_nba',  # observed live OddsRelay NBA key (V24 report)
  'nba':'basketball_nba', 'basketball_us_nba':'basketball_nba',
  'basketball_united_states_nba':'basketball_nba', 'basketball_national_basketball_association':'basketball_nba',
  'national_basketball_association':'basketball_nba', 'basketball_usa_national_basketball_association':'basketball_nba',
