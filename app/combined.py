@@ -25,7 +25,7 @@ LEAGUES = {
  'soccer_italy_serie_a':'soccer_italy_serie_a','soccer_france_ligue_one':'soccer_france_ligue_one',
  'tennis_atp':'tennis_atp','tennis_wta':'tennis_wta',
 }
-# Explicit NHL aliases only; no fuzzy matching or generic home/away inference.
+# Explicit NHL aliases only; no fuzzy matching.
 # Each record has a city, nickname, and recognized provider abbreviations.
 NHL_TEAMS = (
     ('anaheim','ducks','ANA'), ('boston','bruins','BOS'),
@@ -74,7 +74,7 @@ def teams_from_name(name):
     parts=name.split(' @ ')
     return (parts[1],parts[0]) if len(parts)==2 else ('','')
 
-def convert_outcome(r,league,home,away,market):
+def convert_outcome(r,league,home,away,market,source=None):
     raw=str(r.get('outcome') or '').strip().replace('−','-'); point=r.get('point')
     if isinstance(point, str): point=point.strip().replace('−','-')
     if isinstance(point, bool): return None
@@ -104,7 +104,18 @@ def convert_outcome(r,league,home,away,market):
         if not math.isfinite(p) or (line is not None and float(line)!=p): return None
     except (TypeError,ValueError): return None
     if market=='totals': return label.title(),p
-    # Home/Away can refer to bookmaker's order. Reject unless explicit actual team.
+    # Positional labels are enabled only for the recorded OddsRelay NHL format.
+    # Require explicit ordered participants and an agreeing structured handicap.
+    # Never infer a side from the handicap sign or from alphabetical ordering.
+    if norm(label) in ('home','away'):
+        if source!='oddsrelay' or league!='icehockey_nhl' or market!='spreads': return None
+        if not re.fullmatch(r'(home|away)\s+[+-]\d+(?:\.\d+)?\s+goals',raw,re.I): return None
+        if point is None or home==away or not home or not away: return None
+        if home not in NHL.values() or away not in NHL.values(): return None
+        # Reject conflicting event orientation when an explicit away @ home label is present.
+        eh,ea=teams_from_name(str(r.get('event_name') or ''))
+        if eh and ea and (team(eh,league),team(ea,league))!=(home,away): return None
+        return (home if norm(label)=='home' else away),p
     t=team(label,league)
     if t not in (home,away): return None
     return t,p
@@ -118,9 +129,9 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
         h,a=team(h,league),team(a,league)
         if not eid or not h or not a or h==a or not start or start<=now: return None
         signature=(league,tuple(sorted((h,a))))
-        if key not in groups: groups[key]={'key':key,'signature':signature,'start':start,'name':name,'rows':[],'bad':False}
+        if key not in groups: groups[key]={'key':key,'signature':signature,'ordered_teams':(h,a),'start':start,'name':name,'rows':[],'bad':False}
         g=groups[key]
-        if g['signature']!=signature or g['start']!=start: g['bad']=True; return None
+        if g['signature']!=signature or g['ordered_teams']!=(h,a) or g['start']!=start: g['bad']=True; return None
         return g
     for q in base:
         if not allowed(q.book) or classify_book(q.book,'oddsapi')['region']!='ontario': continue
@@ -155,7 +166,7 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
             h,a=r.get('home'),r.get('away'); eid=r.get('event_id') or (f'{h}|{a}|{start.isoformat()}' if h and a else None)
             g=add_event(source,eid,league,h,a,start,r.get('event_name',''))
             if not g: rejected+=1; reasons['Invalid, conflicting or started event']+=1; continue
-            o=convert_outcome(r,league,team(h,league),team(a,league),mk)
+            o=convert_outcome(r,league,team(h,league),team(a,league),mk,source=source)
             if not o:
                 rejected+=1; reasons['Unrecognized outcome or line']+=1
                 reject_counts[(source,str(r.get('market','')),str(b))]+=1

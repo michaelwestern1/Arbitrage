@@ -126,3 +126,14 @@ prevents moneyline errors from hiding handicap examples. No additional provider
 requests, changes to token budgets, or regional/settlement verification changes.
 The recorded rejection examples did not include handicap payloads; any remaining
 spread failures require inspecting those examples before further parser changes.
+
+### V21 — OddsRelay NHL positional handicap inputs
+
+Accept the recorded `Home -1.5 Goals` / `Away +1.5 Goals` format only
+for OddsRelay NHL standard handicap records with explicit known event teams
+and a matching structured point. Preserve the exact sign, reject orientation
+conflicts, and continue requiring complete matching half-point markets. Other
+providers, unknown participants, ambiguous lines and conflicting values are
+not inferred. The mapping assumes OddsRelay uses the event's explicit home
+and away fields; provider settlement semantics and live prices are not
+verified by these offline tests. No API calls or spending changes.
