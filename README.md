@@ -42,3 +42,7 @@ Render free Web Service: Python; build `pip install -r requirements.txt`; start 
 ## Validation
 
 Run `python -m pytest -q`. Tests use mocked providers and check the engine, API parsing, regional labels, separate providers and caches, authorization, stale prices, sport selection, quota protection, reference isolation and push lines. JavaScript syntax checked with Node. Real provider keys and the hosted deployment were not used in development. Local Chromium navigation was blocked by the test environment, so complete browser interaction testing remains to be done.
+
+## V11: optional Canadian feed evaluation
+
+Set `PINGODDS_API_KEY` and/or `ODDSRELAY_KEY` in your private .env or Render environment. Existing keys remain unchanged. Open **More Canadian books** to view published coverage and manually sample one sport and market. The OddsRelay test quotes tokens first and fetches only the first page (up to 100 events); any additional pages are explicitly omitted. PingOdds uses one request per league test. Trial snapshots are in memory only. New feeds are displayed separately and do not enter V10's Ontario calculation engine. Advertised coverage is not a guarantee of active feeds, Ontario eligibility or market compatibility. Do not publish or commit keys. Live provider contracts and sport slugs still need verification with a real subscription.

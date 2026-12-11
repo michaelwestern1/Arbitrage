@@ -20,6 +20,7 @@ from .config import Config
 from .sources import CreditsLow, DemoSource, LiveSource, PapiSource
 from .store import Store
 from .regions import classify_book
+from .coverage import Coverage, CoverageError
 from typing import Optional
 from pydantic import BaseModel, Field
 
@@ -272,7 +273,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         yield
         stop.set()
 
-    app = FastAPI(title="ArbCanada V10", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V11", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -401,6 +402,37 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
     @app.get("/api/history")
     def history(limit: int = Query(50, ge=1, le=500), provider: Optional[str] = None):
         return pick(provider).store.recent(limit)
+
+    coverage = Coverage()
+
+    @app.get('/api/coverage')
+    def coverage_status():
+        return coverage.status()
+
+    @app.get('/api/coverage/snapshot')
+    def coverage_snapshot(provider: str):
+        return coverage.snapshots.get(provider, {'summary': None, 'rows': []})
+
+    @app.post('/api/coverage/quote')
+    def coverage_quote(sport: str, market: str = 'h2h'):
+        if market not in ('h2h','spreads','totals'):
+            raise HTTPException(400, 'Unsupported market')
+        try:
+            q = coverage.quote(sport, market)
+            return {k:q.get(k) for k in ('cost','remaining','rate_card')}
+        except CoverageError as e:
+            raise HTTPException(400, str(e)) from None
+        except Exception:
+            raise HTTPException(502, 'Could not quote provider request') from None
+
+    @app.post('/api/coverage/fetch')
+    def coverage_fetch(provider: str, sport: str, market: str = 'h2h', max_tokens: int = Query(0, ge=0, le=50000)):
+        try:
+            return coverage.fetch(provider, sport, market, max_tokens)
+        except CoverageError as e:
+            raise HTTPException(400, str(e)) from None
+        except Exception:
+            raise HTTPException(502, 'Trial fetch failed: check key, provider filters and response schema') from None
 
     @app.get("/")
     def index():
