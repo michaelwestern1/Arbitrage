@@ -76,8 +76,21 @@ def parse_events(events: list[dict]) -> list[Quote]:
         commence = _ts(ev["commence_time"]) if ev.get("commence_time") else None
         for bk in ev.get("bookmakers", []):
             for mk in bk.get("markets", []):
+                if mk.get("key") not in {"h2h", "spreads", "totals"}:
+                    continue
+                outcomes = mk.get("outcomes", [])
+                names = {oc.get("name") for oc in outcomes}
+                teams = {ev["home_team"], ev["away_team"]}
+                if mk["key"] == "totals" and names != {"Over", "Under"}:
+                    continue
+                if mk["key"] == "spreads" and names != teams:
+                    continue
+                if mk["key"] == "h2h" and names not in (teams, teams | {"Draw"}):
+                    continue
+                if mk["key"] == "h2h" and ev["sport_key"].startswith("soccer") and names != teams | {"Draw"}:
+                    continue
                 updated = _ts(mk.get("last_update") or bk.get("last_update"))
-                for oc in mk.get("outcomes", []):
+                for oc in outcomes:
                     out.append(Quote(
                         event_id=ev["id"], event_name=name, sport=ev["sport_key"],
                         market=mk["key"], outcome=oc["name"], book=label(bk),

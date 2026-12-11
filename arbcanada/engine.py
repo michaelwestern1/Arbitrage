@@ -71,6 +71,11 @@ def stakes_for(odds: list[float], total: float) -> list[float]:
 
 
 def _build(picks: list[Quote], total_stake: float) -> Arb | None:
+    # Integer lines can push, and positive profit is not guaranteed on a push.
+    if picks[0].market in {"spreads", "totals"} and any(
+        p.point is None or not math.isclose(abs(p.point) % 1, 0.5, abs_tol=1e-9) for p in picks
+    ):
+        return None
     odds = [p.odds for p in picks]
     if arb_roi_pct(odds) <= 0 or len({p.book for p in picks}) < 2:
         return None

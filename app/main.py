@@ -21,6 +21,7 @@ from .sources import CreditsLow, DemoSource, LiveSource, PapiSource
 from .store import Store
 from .regions import classify_book
 from typing import Optional
+from pydantic import BaseModel, Field
 
 
 def _iso(d):
@@ -52,6 +53,21 @@ def quote_from_json(r: dict) -> Quote:
                     "commence": datetime.fromisoformat(r["commence"]) if r.get("commence") else None})
 
 
+class ScanSelection(BaseModel):
+    sports: list[str] = Field(min_length=1, max_length=100)
+    markets: list[str] = Field(min_length=1, max_length=3)
+
+
+def selection_values(selection):
+    sports = list(dict.fromkeys(selection.sports))
+    markets = list(dict.fromkeys(selection.markets))
+    if not set(markets) <= {'h2h', 'spreads', 'totals'}:
+        raise HTTPException(400, 'Unsupported market selection')
+    if 'upcoming' in sports and len(sports) != 1:
+        raise HTTPException(400, 'Upcoming must be selected by itself')
+    return sports, markets
+
+
 class Scanner:
     def __init__(self, cfg: Config, source=None, store: Store | None = None):
         self.cfg = cfg
@@ -67,6 +83,7 @@ class Scanner:
         self.error: str | None = None
         self.scans = 0
         self.quota_at = None
+        self.last_selection = None
 
     @property
     def max_age(self) -> timedelta:
@@ -82,7 +99,7 @@ class Scanner:
 
     def _save_cache(self):
         self.cache.write_text(json.dumps({"fetched_at": self.last_scan, "provider": self.cfg.provider, "config": self._cache_config(),
-                                          "quotes": [quote_to_json(q) for q in self.quotes], "quota": self._quota_snapshot()}))
+                                          "quotes": [quote_to_json(q) for q in self.quotes], "quota": self._quota_snapshot(), "last_selection": self.last_selection}))
 
     def _cache_config(self):
         return [self.cfg.provider, self.cfg.sports, self.cfg.markets, self.cfg.regions, self.cfg.bookmakers, self.cfg.papi_books, self.cfg.papi_max_fixtures]
@@ -97,6 +114,7 @@ class Scanner:
                 return False
             self.quotes = [quote_from_json(r) for r in d["quotes"]]
             self.fetched_at, self.last_scan = fetched, d["fetched_at"]
+            self.last_selection = d.get("last_selection")
             quota = d.get("quota", {})
             if hasattr(self.source, "client") and quota:
                 c = self.source.client
@@ -117,12 +135,16 @@ class Scanner:
             return {}
         return {"remaining": c.remaining, "used": c.used, "limit": getattr(c, "limit", 500), "at": self.quota_at}
 
-    def scan_once(self):
+    def scan_once(self, selection=None):
         if not self.lock.acquire(blocking=False):
             return
         try:
             try:
-                quotes = self.source.fetch()
+                if selection is not None:
+                    sports, markets = selection
+                    quotes = self.source.fetch_selection(sports, markets, 'ca')
+                else:
+                    quotes = self.source.fetch()
                 self.quota_at = datetime.now(timezone.utc).isoformat()
                 self.error = None
             except CreditsLow as e:
@@ -131,7 +153,9 @@ class Scanner:
                 return
             except Exception as e:  # network / API errors must not kill the scheduler
                 self.error = f"Fetch failed ({type(e).__name__}). Check credentials, quota and network."
+                self.quota_at = datetime.now(timezone.utc).isoformat()
                 return
+            self.last_selection = {"sports": selection[0], "markets": selection[1]} if selection else None
             self.quotes, self.scans = quotes, self.scans + 1
             self.fetched_at = datetime.now(timezone.utc)
             self.last_scan = self.fetched_at.isoformat()
@@ -188,7 +212,7 @@ class Scanner:
         self._refresh_views()
         s = {"provider": self.cfg.provider, "quota_limit": None, "mode": self.cfg.mode, "last_scan": self.last_scan, "scans": self.scans, "error": self.error,
              "poll_seconds": self.cfg.poll_seconds, "auto_scan": self.cfg.auto_scan, "max_age_seconds": self.cfg.max_age_seconds, "credit_reserve": self.cfg.credit_reserve, "configured_sports": self.cfg.sports, "configured_markets": self.cfg.markets,
-             "books": len({q.book for q in self.quotes}), "book_names": sorted({q.book for q in self.quotes}),
+             "last_selection": self.last_selection, "books": len({q.book for q in self.quotes}), "book_names": sorted({q.book for q in self.quotes}),
              "book_regions": [classify_book(b, self.cfg.provider) for b in sorted({q.book for q in self.quotes})],
              "events": len(events), "started_skipped": len(started), "quotes": len(self.quotes),
              "markets_checked": len(self.views),
@@ -248,7 +272,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         yield
         stop.set()
 
-    app = FastAPI(title="ArbCanada V9", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V10", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -325,6 +349,54 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         sc = pick(provider)
         sc.scan_once()
         return sc.status()
+
+    @app.get('/api/sports')
+    def sports_catalog():
+        sc = pick('oddsapi')
+        if not isinstance(sc.source, LiveSource):
+            return {'sports': [{'key': k, 'title': k, 'group': 'Demo'} for k in sorted({q.sport for q in sc.quotes})]}
+        if not sc.lock.acquire(blocking=False):
+            raise HTTPException(409, 'Scan in progress')
+        try:
+            data = sc.source.client.sports()
+            sc.quota_at = datetime.now(timezone.utc).isoformat()
+            return {'sports': [{'key': x['key'], 'title': x.get('title', x['key']), 'group': x.get('group', '')}
+                               for x in data if x.get('active') and not x.get('has_outrights')]}
+        except Exception:
+            raise HTTPException(502, 'Could not load sport catalogue') from None
+        finally:
+            sc.lock.release()
+
+    @app.post('/api/ontario/scan')
+    def scan_ontario(selection: ScanSelection):
+        sc = pick('oddsapi')
+        if not isinstance(sc.source, LiveSource):
+            raise HTTPException(400, 'Live Ontario provider required')
+        if sc.lock.locked():
+            raise HTTPException(409, 'Scan in progress')
+        sc.scan_once(selection_values(selection))
+        return sc.status()
+
+    @app.post('/api/reference/us')
+    def reference_us(selection: ScanSelection):
+        # Research-only. The data never enters the Ontario scanner or history.
+        sc = pick('oddsapi')
+        if not isinstance(sc.source, LiveSource):
+            raise HTTPException(400, 'Live provider required')
+        sports, markets = selection_values(selection)
+        if not sc.lock.acquire(blocking=False):
+            raise HTTPException(409, 'Scan in progress')
+        try:
+            rows = sc.source.fetch_selection(sports, markets, 'us')
+            sc.quota_at = datetime.now(timezone.utc).isoformat()
+            return {'quotes': [quote_to_json(q) for q in rows], 'region': 'US reference only',
+                    'credits_remaining': sc.source.remaining}
+        except CreditsLow:
+            raise HTTPException(409, 'API quota reserve would be exceeded') from None
+        except Exception:
+            raise HTTPException(502, 'US reference fetch failed') from None
+        finally:
+            sc.lock.release()
 
     @app.get("/api/history")
     def history(limit: int = Query(50, ge=1, le=500), provider: Optional[str] = None):

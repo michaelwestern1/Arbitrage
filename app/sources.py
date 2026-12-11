@@ -53,16 +53,28 @@ class LiveSource:
             regions = len(self.cfg.regions.split(","))
         return len(self.cfg.sports) * n_markets * regions
 
-    def fetch(self) -> list[Quote]:
-        cost = self.credits_per_scan()
-        self.client.sports()  # refresh quota before spending, including after monthly reset
-        if self.client.remaining is not None and self.client.remaining - cost < self.cfg.credit_reserve:
-            raise CreditsLow(f"{self.client.remaining} credits left; reserve is {self.cfg.credit_reserve}")
+    def fetch_selection(self, sports, markets, regions="ca", bookmakers=None):
+        # Validate against active catalogue; no arbitrary paths or unsupported markets.
+        catalog = self.client.sports()
+        available = {x['key'] for x in catalog if x.get('active') and not x.get('has_outrights')}
+        if not sports or len(sports) > 100 or not set(sports) <= available | {'upcoming'}:
+            raise ValueError('Select active non-outright sports from the catalogue')
+        if not markets or not set(markets) <= {'h2h', 'spreads', 'totals'}:
+            raise ValueError('Unsupported market')
+        n_regions = -(-len(bookmakers.split(',')) // 10) if bookmakers else len(regions.split(','))
+        cost = len(sports) * len(markets) * n_regions
+        if self.client.remaining is None or self.client.remaining - cost < self.cfg.credit_reserve:
+            raise CreditsLow('Insufficient confirmed quota')
         out = []
-        for sport in self.cfg.sports:
-            out += parse_events(self.client.odds(sport, self.cfg.regions, self.cfg.markets,
-                                                 self.cfg.bookmakers or None))
+        for sport in sports:
+            if self.client.remaining is None or self.client.remaining - len(markets)*n_regions < self.cfg.credit_reserve:
+                raise CreditsLow('Insufficient confirmed quota')
+            out += parse_events(self.client.odds(sport, regions, ','.join(markets), bookmakers))
         return out
+
+    def fetch(self) -> list[Quote]:
+        return self.fetch_selection(self.cfg.sports, self.cfg.markets.split(','), self.cfg.regions,
+                                    self.cfg.bookmakers or None)
 
 
 class PapiSource:

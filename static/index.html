@@ -1,288 +1,42 @@
-<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ArbCanada V9</title>
-<style>body{font-family:system-ui,-apple-system,sans-serif} button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #34d399;outline-offset:3px} th,td{padding-right:12px} button{transition:background .15s,border-color .15s} .nav-active{color:#6ee7b7;background:#10352e;border-color:#13634e} </style>
-<script src="https://cdn.tailwindcss.com/3.4.17"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.24.7/babel.min.js"></script>
-</head>
-<body class="bg-slate-950 text-slate-100">
-<div id="root"></div>
-<script type="text/babel">
-const { useState, useEffect, useCallback, useRef } = React;
-const SPORT = k => ({icehockey_nhl:"NHL",basketball_nba:"NBA",americanfootball_nfl:"NFL",baseball_mlb:"MLB",basketball_ncaab:"NCAAB",americanfootball_ncaaf:"NCAAF"}[k] || k);
-const ago = iso => { if (!iso) return "–"; const s = Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000)); return s < 90 ? s + "s ago" : s < 5400 ? Math.round(s / 60) + "m ago" : (s / 3600).toFixed(1) + "h ago"; };
-const when = iso => iso ? new Date(iso).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
-const FORMATS = [["decimal", "Decimal (Euro)"], ["american", "American"], ["fractional", "Fractional (UK)"], ["hongkong", "Hong Kong"], ["implied", "Implied %"]];
-const fmtOdds = (d, f) => {
-  if (f === "american") return d >= 2 ? "+" + Math.round((d - 1) * 100) : String(Math.round(-100 / (d - 1)));
-  if (f === "hongkong") return (d - 1).toFixed(2);
-  if (f === "implied") return (100 / d).toFixed(1) + "%";
-  if (f === "fractional") {
-    const x = d - 1; if (x < 0.05) return "1/" + Math.round(1 / x);
-    let best = [1, 1], err = 1e9;
-    for (let den = 1; den <= 20; den++) { const num = Math.round(x * den); if (num < 1) continue; const e = Math.abs(num / den - x); if (e < err - 1e-9) { err = e; best = [num, den]; } }
-    return best[0] + "/" + best[1];
-  }
-  return d.toFixed(2);
-};
-const FmtCtx = React.createContext("decimal");
-const useFmt = () => { const f = React.useContext(FmtCtx); return o => fmtOdds(o, f); };
-const store = { get: (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-                set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-const lbl = l => l.outcome + (l.point != null ? " " + (l.point > 0 ? "+" : "") + l.point : "");
-
-function Stat({ label, value, sub }) {
-  return <div className="rounded-xl bg-slate-900 border border-slate-800 px-4 py-3">
-    <div className="text-xs uppercase tracking-wide text-slate-400">{label}</div>
-    <div className="text-2xl font-semibold">{value}</div>
-    {sub && <div className="text-xs text-slate-500">{sub}</div>}</div>;
-}
-
-function ArbCard({ a, fetched, live }) {
-  const f = useFmt();
-  const stale = a.oldest_quote && (Date.now() - new Date(a.oldest_quote)) > 600000;
-  return <div className="rounded-xl bg-slate-900 border border-emerald-900 p-4">
-    <div className="flex items-start justify-between">
-      <div><div className="text-xs text-slate-400">{SPORT(a.sport)} · {a.market}{a.point != null ? " · " + a.point : ""} · {when(a.commence)}</div>
-        <div className="font-medium">{a.event_name}</div></div>
-      <div className="text-right"><div className="text-emerald-400 font-semibold">+{a.roi_pct.toFixed(2)}%</div>
-        <div className="text-xs text-slate-400">${a.profit.toFixed(2)} on ${a.total_stake.toFixed(2)}</div></div>
-    </div>
-    <table className="w-full mt-3 text-sm"><tbody>
-      {a.legs.map((l, i) => <tr key={i} className="border-t border-slate-800">
-        <td className="py-1.5">{lbl(l)}</td><td className="text-slate-300">{l.book}</td>
-        <td className="text-right tabular-nums">{f(l.odds)}</td>
-        <td className="text-right tabular-nums font-medium">${l.stake.toFixed(2)}</td></tr>)}
-    </tbody></table>
-    <div className={"mt-2 text-xs " + (stale ? "text-amber-400" : "text-slate-500")}>
-      oldest quote {ago(a.oldest_quote)} · fetched {ago(fetched)}{stale ? " — odds may have moved, verify on each book before betting" : ""}</div>
-  </div>;
-}
-
-function Closest({ rows }) {
-  const f = useFmt();
-  if (!rows.length) return <Empty>No comparable markets yet. A market needs at least two books quoting the same outcomes.</Empty>;
-  return <div className="mt-4 overflow-x-auto"><table className="w-full text-sm">
-    <thead className="text-left text-slate-400 text-xs"><tr><th className="py-2">Event</th><th>Market</th><th>Best prices (book)</th><th className="text-right">Implied</th><th className="text-right">Edge</th></tr></thead><tbody>
-    {rows.map((r, i) => <tr key={i} className="border-t border-slate-800 align-top">
-      <td className="py-2">{r.event_name}<div className="text-xs text-slate-500">{SPORT(r.sport)} · {when(r.commence)}</div></td>
-      <td>{r.market}{r.point != null ? " " + r.point : ""}</td>
-      <td>{r.legs.map((l, j) => <div key={j}>{lbl(l)} <span className="tabular-nums">{f(l.odds)}</span> <span className="text-slate-400">({l.book})</span></div>)}</td>
-      <td className="text-right tabular-nums">{r.implied_pct.toFixed(2)}%</td>
-      <td className={"text-right tabular-nums " + (r.edge_pct > 0 ? "text-emerald-400" : "text-slate-400")}>{r.edge_pct > 0 ? "+" : ""}{r.edge_pct.toFixed(2)}%</td></tr>)}
-  </tbody></table>
-  <p className="text-xs text-slate-500 mt-2">Implied below 100% = arbitrage. The closer to 100%, the closer a market is to one; typical books sit around 102–106%.</p></div>;
-}
-
-function OddsTable({ events }) {
-  const f = useFmt();
-  if (!events.length) return <Empty>No odds fetched yet.</Empty>;
-  return <div className="mt-4 space-y-4">{events.map((e, i) => <div key={i} className={"rounded-xl border p-3 " + (e.started ? "border-amber-900 bg-slate-900/50" : "border-slate-800 bg-slate-900")}>
-    <div className="flex justify-between text-sm"><div className="font-medium">{e.event_name} <span className="text-xs text-slate-400">· {SPORT(e.sport)} · {e.market}</span></div>
-      <div className={"text-xs " + (e.started ? "text-amber-400" : "text-slate-400")}>{e.started ? "started / in-play — excluded" : when(e.commence)}</div></div>
-    <div className="overflow-x-auto"><table className="w-full text-sm mt-2"><thead className="text-left text-slate-400 text-xs"><tr><th className="py-1">Book</th>{e.columns.map(c => <th key={c} className="text-right">{c}</th>)}</tr></thead><tbody>
-      {e.rows.map(r => <tr key={r.book} className="border-t border-slate-800"><td className="py-1">{r.book}</td>
-        {e.columns.map(c => <td key={c} title={r.updated?.[c] || ""} className={"text-right tabular-nums " + (r.stale?.[c] ? "text-slate-500" : e.best[c] === r.book ? "text-emerald-400 font-semibold" : "")}>{r.odds[c] != null ? <>{f(r.odds[c])}<span className="block text-[10px] text-slate-400">{r.stale?.[c] ? "Stale / excluded · " : ""}{ago(r.updated?.[c])}</span></> : "–"}</td>)}</tr>)}
-    </tbody></table></div></div>)}</div>;
-}
-
-const Empty = ({ children }) => <div className="text-slate-400 text-sm py-10 text-center">{children}</div>;
-
-const REGIONS = [
-  ["ontario", "Ontario — labelled feeds"], ["canada", "Canada — province unverified"],
-  ["other_ca", "Other Canadian provinces"], ["brand", "Global brand research — unverified"],
-  ["us", "United States — labelled"], ["uk", "United Kingdom — labelled"],
-  ["europe", "Europe — indicative"], ["au", "Australia — labelled"],
-  ["international", "Other country labels"], ["unknown", "Unknown / global"], ["demo", "Demo"]
-];
-const regionName = k => REGIONS.find(r => r[0] === k)?.[1] || "Unknown / global";
-function inRegion(book, region, mode) {
-  return mode === "demo" || region === "all" || book.region === region ||
-    (region === "canada_all" && ["ontario", "canada", "other_ca"].includes(book.region));
-}
-function BookPicker({ books, region, setRegion, off, setOff, mode }) {
-  const [open, setOpen] = useState(false), [search, setSearch] = useState("");
-  const group = books.filter(b => inRegion(b, region, mode));
-  const matches = group.filter(b => b.name.toLowerCase().includes(search.trim().toLowerCase()));
-  const visible = group.filter(b => !off.includes(b.name)).length;
-  const setGroup = (enabled) => setOff(old => {
-    const names = new Set(group.map(b => b.name));
-    return enabled ? old.filter(n => !names.has(n)) : [...new Set([...old, ...names])];
-  });
-  return <div className="mt-3 border-t border-slate-800 pt-3">
-    <div className="flex flex-wrap items-end gap-3">
-      <label className="text-xs text-slate-400 flex-1 min-w-[230px]">Feed region
-        <select value={region} disabled={mode === "demo"} onChange={e => { setRegion(e.target.value); setSearch(""); }} className="block mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100">
-          <option value="ontario">Ontario only ({books.filter(b => b.region === "ontario").length})</option>
-          <option value="canada_all">All Canadian-labelled ({books.filter(b => ["ontario","canada","other_ca"].includes(b.region)).length})</option>
-          <option value="all">All feeds ({books.length})</option>
-          {REGIONS.filter(([k]) => k !== "ontario" && k !== "demo").map(([k,n]) => <option key={k} value={k}>{n} ({books.filter(b => b.region === k).length})</option>)}
-        </select>
-      </label>
-      <button aria-expanded={open} onClick={() => setOpen(v => !v)} className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm hover:bg-slate-700">{open ? "Hide" : "Choose"} sportsbooks · {visible}/{group.length} {open ? "▴" : "▾"}</button>
-    </div>
-    {mode !== "demo" && region === "ontario" && !group.length && <p className="mt-2 text-xs text-amber-300">No Ontario-labelled feeds in this snapshot. Global brand names and Canadian suffixes do not prove Ontario odds. Use The Odds API for explicitly labelled Ontario data.</p>}
-    {mode !== "demo" && region !== "ontario" && <p className="mt-2 text-xs text-amber-300">Research view: selected feeds are not verified for Ontario. Region labels describe feed metadata, not legal availability.</p>}
-    {open && <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950 p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <input aria-label="Search sportsbooks" placeholder="Search sportsbooks…" value={search} onChange={e => setSearch(e.target.value)} className="flex-1 min-w-[150px] rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"/>
-        <button onClick={() => setGroup(true)} className="text-xs text-slate-300 underline px-2">Select region</button>
-        <button onClick={() => setGroup(false)} className="text-xs text-slate-300 underline px-2">Clear region</button>
-      </div>
-      <div className="mt-2 max-h-64 overflow-y-auto divide-y divide-slate-800">
-        {matches.map(b => <label key={b.name} className="flex gap-3 items-center py-2 px-1 text-sm cursor-pointer hover:bg-slate-900">
-          <input type="checkbox" checked={!off.includes(b.name)} onChange={() => setOff(o => o.includes(b.name) ? o.filter(n => n !== b.name) : [...o,b.name])} className="accent-emerald-500"/>
-          <span className="flex-1 break-all">{b.name}<span className="block text-xs text-slate-500">{b.note}</span></span>
-          <span className="text-xs text-slate-400 text-right">{regionName(b.region)}</span>
-        </label>)}
-        {!matches.length && <p className="text-sm text-slate-400 py-3">No feeds match this selection.</p>}
-      </div>
-      <p className="text-xs text-slate-500 mt-2">{matches.length} matching · changes use cached data, not API quota.</p>
-    </div>}
-  </div>;
-}
-
-const providerLabel = p => p === "oddsapi" ? "The Odds API" : "OddsPapi";
-function ProviderPanel({provider, page}) {
-  const [d, setD] = useState({ arbs: [], status: null, hist: [], closest: [], odds: [] });
-  const [stake, setStake] = useState(100), [minRoi, setMinRoi] = useState(0), [sport, setSport] = useState("all");
-  const [fmt, setFmt] = useState(() => store.get("arb_fmt", "decimal"));
-  const [off, setOff] = useState(() => store.get("arb_off_v8_" + provider, []));
-  const [region, setRegion] = useState(() => store.get("arb_region_v8_" + provider, provider === "oddsapi" ? "ontario" : "brand"));
-  const [loading, setLoading] = useState(false), [loadError, setLoadError] = useState("");
-  const loadSeq = useRef(0);
-  useEffect(() => store.set("arb_region_v8_" + provider, region), [region]);
-  useEffect(() => store.set("arb_fmt", fmt), [fmt]);
-  useEffect(() => store.set("arb_off_v8_" + provider, off), [off]);
-  const load = useCallback(async () => {
-    const seq = ++loadSeq.current;
-    try {
-      const j = u => fetch(u + (u.includes("?") ? "&" : "?") + "provider=" + encodeURIComponent(provider)).then(r => { if (!r.ok) throw Error("HTTP " + r.status); return r.json(); });
-      const status = await j("/api/status");
-      const all = status.book_names || [];
-      const meta = status.book_regions || all.map(name => ({name, region:"unknown"}));
-      const sel = meta.filter(b => inRegion(b, region, status.mode) && !off.includes(b.name)).map(b => b.name);
-      const selected = new Set(sel);
-      // Explicit empty selection must not fall back to all feeds.
-      const bq = sel.length === all.length ? "" : "&books=" + encodeURIComponent(sel.join("|"));
-      const [arbs, hist, closest, odds] = await Promise.all([
-        j(`/api/arbs?stake=${stake || 100}&min_roi=${minRoi || 0}${bq}`), j("/api/history?limit=50"),
-        j("/api/closest?limit=25" + bq), j("/api/odds?x=1" + bq)]);
-      if (seq !== loadSeq.current) return;
-      setLoadError("");
-      setD({ selectionKey: JSON.stringify([region, off]), arbs, status, hist: hist.filter(h => h.legs?.length && h.legs.every(l => selected.has(l.book))), closest, odds });
-    } catch (e) { if (seq === loadSeq.current) setLoadError(e.message); }
-  }, [stake, minRoi, off, region, provider]);
-  useEffect(() => { load(); const t = setInterval(load, 5000); return () => { clearInterval(t); ++loadSeq.current; }; }, [load]);
-  const s = d.status;
-  const pending = d.selectionKey !== JSON.stringify([region, off]);
-  const { arbs, hist, closest, odds } = pending ? {arbs:[], hist:[], closest:[], odds:[]} : d;
-  const scanNow = async () => {
-    if (s?.mode === "live" && !confirm("Scanning uses API credits (" + (s.est_credits_per_month ? "1 scan ≈ " + Math.round(s.est_credits_per_month * s.poll_seconds / 2592000) : "?") + " credit(s)). Continue?")) return;
-    setLoading(true);
-    try {
-      const r = await fetch("/api/scan?provider=" + encodeURIComponent(provider), { method: "POST", headers: {"X-Arb-Request":"1"} });
-      if (!r.ok) throw Error("Scan failed: HTTP " + r.status);
-      await load();
-    } catch(e) { setLoadError(e.message); } finally { setLoading(false); }
-  };
-  const sports = ["all", ...new Set([...arbs, ...closest, ...odds].map(a => a.sport))];
-  const shown = arbs.filter(a => sport === "all" || a.sport === sport);
-  const best = arbs.length ? Math.max(...arbs.map(a => a.roi_pct)) : 0;
-  const live = s?.mode === "live", over = s?.quota_limit != null && s?.est_credits_per_month > s.quota_limit;
-  const tab = page === "overview" ? "live" : page;
-  const metadata = s?.book_regions || [];
-  return <FmtCtx.Provider value={fmt}><section className="rounded-2xl border border-slate-800 p-4 sm:p-6 mt-5">
-    <div className="flex items-center justify-between flex-wrap gap-2">
-      <div><h2 className="text-xl font-semibold">{providerLabel(provider)}</h2><p className="text-sm text-slate-400">{provider === "oddsapi" ? "Ontario-labelled feeds where available" : "Global research · Ontario feeds unverified"}</p></div>
-      {s && <span className={"text-xs px-2 py-1 rounded-full " + (live ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300")}>{live ? "LIVE · " + (s.provider === "oddspapi" ? "OddsPapi" : "The Odds API") : "DEMO · simulated odds"}</span>}
-    </div>
-    {loadError && <p role="alert" className="text-red-300 text-sm mt-3">{loadError}</p>}
-    {s?.busy && <p role="status" className="text-slate-400 text-sm mt-3">Fetching provider data…</p>}
-    {s?.error && <div className="mt-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 text-sm p-3">{s.error}</div>}
-    {page === "overview" && <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
-      <Stat label="Opportunities" value={arbs.length} sub={arbs.length ? "best " + best.toFixed(2) + "%" : "none right now"} />
-      <Stat label="Closest market" value={closest.length ? closest[0].implied_pct.toFixed(1) + "%" : "–"} sub="implied (arb < 100%)" />
-      <Stat label="Last fetch" value={ago(s?.last_scan)} sub={s?.auto_scan === false && live ? "manual mode" : live ? "every " + Math.round(s.poll_seconds / 60) + " min" : "every " + s?.poll_seconds + "s"} />
-      <Stat label="Selected feeds" value={metadata.filter(b => inRegion(b,region,s?.mode) && !off.includes(b.name)).length} sub="current selection" />
-    </div>}
-    <div className="mt-3 rounded-xl bg-slate-900 border border-slate-800 px-4 py-3 text-sm">
-      <div className="text-slate-300">Fetched snapshot (all regions): <b>{s?.events ?? 0}</b> events · <b>{s?.quotes ?? 0}</b> prices · <b>{s?.markets_checked ?? 0}</b> markets compared{s?.started_skipped ? " · " + s.started_skipped + " in-play excluded" : ""}</div>
-      <BookPicker books={metadata} region={region} setRegion={setRegion} off={off} setOff={setOff} mode={s?.mode} />
-      {live && s.provider === "oddspapi" && <div className="text-xs text-amber-300">OddsPapi: NHL moneyline only. Region classification is conservative; timestamps may be older than the fetch.</div>}
-      {live && <div className={"mt-1.5 text-xs " + (over ? "text-amber-300" : "text-slate-500")}>{s.auto_scan === false ? "Manual mode · requests only on demand." : <>Scheduled usage estimate: ~{s.est_credits_per_month} quota units/month (limit: {s.quota_limit ?? "unknown"}).</>}</div>}
-    </div>
-    <div className="flex flex-wrap items-end gap-4 mt-5">
-      <label className="text-xs text-slate-400">Total stake ($)<input type="number" min="1" value={stake} onChange={e => setStake(e.target.value)} className="block mt-1 w-28 rounded bg-slate-900 border border-slate-700 px-2 py-1 text-slate-100" /></label>
-      <label className="text-xs text-slate-400">Min ROI (%)<input type="number" step="0.1" min="0" value={minRoi} onChange={e => setMinRoi(e.target.value)} className="block mt-1 w-24 rounded bg-slate-900 border border-slate-700 px-2 py-1 text-slate-100" /></label>
-      <label className="text-xs text-slate-400">Odds format<select value={fmt} onChange={e => setFmt(e.target.value)} className="block mt-1 rounded bg-slate-900 border border-slate-700 px-2 py-1 text-slate-100">
-        {FORMATS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
-      <div className="flex gap-1">{sports.map(x => <button key={x} onClick={() => setSport(x)} className={"px-3 py-1 rounded-full text-sm border " + (sport === x ? "bg-slate-100 text-slate-900 border-slate-100" : "border-slate-700 text-slate-300")}>{x === "all" ? "All" : SPORT(x)}</button>)}</div>
-      <button onClick={scanNow} disabled={loading || !s || s.busy} className="ml-auto px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-sm">{loading || s?.busy ? "Scanning…" : "Scan this provider"}</button>
-    </div>
-    {pending && <p role="status" className="mt-3 text-xs text-slate-400">Updating selected feeds…</p>}
-    <div className="mt-5 border-t border-slate-800 pt-3 text-sm font-semibold">{{live:"Opportunities",closest:"Market comparison",odds:"Odds snapshots",history:"History",books:"Sportsbook directory"}[tab]}</div>
-    {tab === "books" && <div className="mt-4 grid sm:grid-cols-2 gap-2">{metadata.filter(b => inRegion(b,region,s?.mode)).map(b => <div key={b.name} className="flex justify-between gap-2 border border-slate-800 rounded-lg p-3 text-sm"><span>{b.name}<span className="block text-xs text-slate-400">{regionName(b.region)}</span></span><span className="text-xs text-slate-400">{off.includes(b.name)?"Excluded":"Included"}</span></div>)}</div>}
-    {tab === "live" && <div className="grid sm:grid-cols-2 gap-3 mt-4">
-      {shown.length ? shown.map((a, i) => <ArbCard key={a.event_id + a.market + i} a={a} fetched={s?.last_scan} live={live} />) :
-        <div className="col-span-2"><Empty>No qualifying result in the current selection. Check the odds snapshots and their timestamps.</Empty></div>}</div>}
-    {tab === "closest" && <Closest rows={closest.filter(r => sport === "all" || r.sport === sport)} />}
-    {tab === "odds" && <OddsTable events={odds.filter(e => sport === "all" || e.sport === sport)} />}
-    {tab === "history" && <div className="mt-4 overflow-x-auto"><table className="w-full text-sm"><thead className="text-left text-slate-400 text-xs">
-      <tr><th className="py-2">Seen</th><th>Sport</th><th>Event</th><th>Market</th><th className="text-right">ROI</th><th className="text-right">Profit</th></tr></thead><tbody>
-      {hist.map(h => <tr key={h.id} className="border-t border-slate-800"><td className="py-1.5">{new Date(h.seen_at).toLocaleTimeString()}</td>
-        <td>{SPORT(h.sport)}</td><td>{h.event}</td><td>{h.market}</td>
-        <td className="text-right text-emerald-400">{h.roi_pct.toFixed(2)}%</td><td className="text-right">${h.profit.toFixed(2)}</td></tr>)}
-    </tbody></table>{!hist.length && <Empty>No history matching the selected feeds.</Empty>}</div>}
-    <p className="mt-8 text-xs text-slate-500">Odds move, bets can be rejected or limited, and settlement rules differ between books. Arbitrage is not risk-free in practice. Always confirm prices and market rules on each book before betting. Books from non-Canadian regions may not be available to you.</p>
-  </section></FmtCtx.Provider>;
-}
-function Settings({providers,mode,setMode}) {
-  const [cfg,setCfg]=useState(null),[error,setError]=useState("");
-  const [fmt,setFmt]=useState(()=>store.get("arb_fmt","decimal"));
-  useEffect(()=>{let active=true;fetch("/api/settings").then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json()}).then(v=>{if(active)setCfg(v)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[]);
-  return <section className="mt-5 grid lg:grid-cols-2 gap-4">
-    <div className="rounded-xl border border-slate-800 bg-slate-900 p-5"><h2 className="font-semibold text-lg">Display preferences</h2><p className="text-xs text-slate-400 mt-1">Saved in this browser.</p><label className="block text-sm mt-4">Default provider<select value={mode} onChange={e=>{setMode(e.target.value);store.set("arb_provider_v8",e.target.value)}} className="block bg-slate-950 border border-slate-700 rounded-lg p-2 w-full mt-1">{[["oddsapi","Ontario · The Odds API"],["oddspapi","Global · OddsPapi"],["both","Both providers"]].map(([k,n])=><option key={k} value={k}>{n}</option>)}</select></label><label className="block text-sm mt-4">Odds format<select value={fmt} onChange={e=>{setFmt(e.target.value);store.set("arb_fmt",e.target.value)}} className="block bg-slate-950 border border-slate-700 rounded-lg p-2 w-full mt-1">{FORMATS.map(([k,n])=><option key={k} value={k}>{n}</option>)}</select></label></div>
-    <div className="rounded-xl border border-slate-800 bg-slate-900 p-5"><h2 className="font-semibold text-lg">Server configuration</h2><p className="text-xs text-slate-400 mt-1">Read-only here. Change these in .env or the hosting dashboard and restart.</p>{error&&<p role="alert">{error}</p>}{cfg&&<><div className="mt-4 text-sm">Access: {cfg.protected?"Password protected":"Local access only — no password"}</div><div className="mt-2 text-sm">Automatic scans: {cfg.auto_scan?"Enabled":"Disabled (manual only)"}</div><div className="mt-2 text-sm">Quote freshness limit: {cfg.max_age_seconds}s · quota reserve: {cfg.credit_reserve}</div>{cfg.providers.map(p=><div key={p.name} className="mt-3 border-t border-slate-700 pt-3 text-sm"><b>{providerLabel(p.name)}</b><div className="text-slate-400">{Math.round(p.poll_seconds/60)} min interval · {p.sports.map(SPORT).join(", ")} · {p.markets}</div></div>)}</>}</div>
-  </section>;
-}
-function App() {
-  const [data, setData] = useState(null), [error, setError] = useState("");
-  const [mode, setMode] = useState(() => store.get("arb_provider_v8", "oddsapi"));
-  const [page,setPage] = useState("overview");
-  const nav = [["overview","Overview"],["closest","Market comparison"],["odds","Odds"],["books","Sportsbooks"],["history","History"],["settings","Settings"]];
-  useEffect(() => {
-    let active = true;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/providers");
-        if (!r.ok) throw Error("HTTP " + r.status);
-        const d = await r.json();
-        if (active) { setData(d); setError(""); }
-      } catch(e) { if(active) setError(e.message); }
-    };
-    load(); const t = setInterval(load, 5000);
-    return () => { active = false; clearInterval(t); };
-  }, []);
-  const names = (data?.providers || []).map(s => s.provider);
-  const selected = (mode === "both" && names.length === 2) || names.includes(mode) ? mode : data?.default;
-  const visible = selected === "both" ? names : names.filter(n => n === selected);
-  return <main className="max-w-7xl mx-auto p-4 sm:p-6 lg:px-10">
-    <header className="flex items-center justify-between gap-3"><div><h1 className="text-3xl font-bold">ArbCanada <span className="text-slate-500 text-sm">V9</span></h1><p className="text-sm text-slate-400 mt-1">Ontario-first odds research · analysis only</p></div><span className="text-xs text-slate-400">{names.length} provider(s) configured</span></header>
-    <nav aria-label="Dashboard pages" className="flex flex-wrap gap-2 border-b border-slate-800 py-4">{nav.map(([k,label]) => <button key={k} onClick={()=>setPage(k)} aria-current={page===k?"page":undefined} className={"rounded-lg px-3 py-2 text-sm border " + (page===k ? "nav-active" : "border-transparent text-slate-400 hover:bg-slate-900")}>{label}</button>)}</nav>
-    {(page === "overview" || page === "settings") && <div className="grid sm:grid-cols-2 gap-3 mt-5">{["oddsapi","oddspapi"].map(p => {
-      const s = data?.providers.find(x => x.provider === p);
-      return <div key={p} className="rounded-xl border border-slate-800 bg-slate-900 p-4"><div className="flex justify-between"><b>{providerLabel(p)}</b><span className="text-xs text-slate-400">{s ? (s.mode === "demo" ? "DEMO" : "Configured") : "Not configured"}</span></div><div className="text-2xl font-semibold mt-2">{s?.credits_remaining ?? "–"}<span className="text-xs text-slate-400 ml-2">{s?.quota_limit != null ? "of " + s.quota_limit + " quota units left" : "quota not checked"}</span></div><div className="text-xs text-slate-400 mt-1">{s?.quota_checked_at ? "Quota checked " + ago(s.quota_checked_at) : "Awaiting provider response"}{s?.error ? " · fetch error" : ""}</div></div>;
-    })}</div>}
-    {page !== "settings" && <div className="flex flex-wrap gap-2 mt-5" aria-label="Data source">{[["oddsapi","Ontario · The Odds API"],["oddspapi","Global · OddsPapi"],["both","Both · separate panels"]].map(([p,label]) => <button key={p} disabled={p === "both" ? names.length !== 2 : !names.includes(p)} onClick={() => {setMode(p); store.set("arb_provider_v8",p);}} className={"rounded-lg border px-4 py-2 text-sm disabled:opacity-40 " + (selected === p ? "border-emerald-500 bg-emerald-500/15 text-emerald-300" : "border-slate-700 bg-slate-900")}>{label}</button>)}</div>}
-    {error && <p role="alert" className="text-red-300 mt-3">{error}</p>}
-    {names.length === 1 && <p className="text-xs text-slate-400 mt-3">To enable the other provider, add its API key to your local .env and restart once.</p>}
-    {selected === "both" && <p className="text-xs text-amber-300 mt-3">Separate snapshots: no cross-provider event matching or combined calculations. Ontario labels are not assigned to global feeds.</p>}
-    {!data && !error && <Empty>Loading provider configuration…</Empty>}
-    {page === "settings" ? <Settings providers={data?.providers || []} mode={mode} setMode={setMode}/> : visible.map(p => <ProviderPanel key={p} provider={p} page={page}/>)}
-  </main>;
-}
-ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ArbCanada V10</title>
+<style>
+:root{color-scheme:dark;--bg:#080d19;--panel:#111a2a;--border:#293449;--muted:#9caac0;--text:#eff3f9;--accent:#56e0b5}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,-apple-system,sans-serif}main{max-width:1180px;margin:auto;padding:28px 22px 48px}h1{font-size:28px;letter-spacing:-1px;margin:0}h2{font-size:19px;margin:0}h3{font-size:15px;margin:0}p{line-height:1.5}small,.muted{color:var(--muted)}header,.row,.toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.between{justify-content:space-between}.row>div{min-width:0}.toolbar{margin:18px 0}.grow{flex:1}button,input,select{font:inherit;color:inherit;border:1px solid var(--border);border-radius:8px;background:#151e2e;padding:10px 13px}button{cursor:pointer;white-space:normal}button:hover{border-color:#6d819f}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button:disabled{opacity:.45;cursor:not-allowed}button.primary{background:#66e0b5;color:#06281e;border-color:#66e0b5;font-weight:750}button.active{border-color:#45b795;color:var(--accent);background:#15352e}.panel{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:18px;margin:16px 0}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:24px}.stat{padding:16px;border:1px solid var(--border);background:var(--panel);border-radius:12px}.stat strong{display:block;font-size:25px;margin:4px 0}.stat small{font-size:12px}.tabbar{border-bottom:1px solid var(--border);display:flex;gap:5px;flex-wrap:wrap;margin:20px 0}.tabbar button{border:0;background:transparent;border-radius:0;color:var(--muted);padding:12px}.tabbar button.active{border-bottom:2px solid var(--accent);color:var(--accent)}.empty{padding:48px 16px;text-align:center;border:1px dashed var(--border);border-radius:12px;color:var(--muted)}.warning{color:#ffce83}.error{color:#ffadad}.positive{color:var(--accent)}.pill{font-size:12px;color:var(--accent);background:#12362c;border-radius:999px;padding:6px 10px}.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;font-size:13px}th{color:var(--muted);font-weight:500}td,th{padding:12px 10px;border-bottom:1px solid var(--border);vertical-align:top}td small{display:block;margin-top:3px}.list{display:grid;gap:8px;max-height:50vh;overflow:auto;padding:3px}.choice{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--border);border-radius:8px;cursor:pointer}.choice:has(input:checked){border-color:#5dcaad;background:#142c29}.choice input{accent-color:#55d8ae;width:18px;height:18px}.initials{display:grid;place-items:center;background:#24334b;color:#dbe6f9;width:32px;height:32px;border-radius:8px;font-size:11px;font-weight:700;flex:none}dialog{width:min(550px,calc(100% - 24px));max-height:90vh;background:var(--panel);color:var(--text);border:1px solid #45516a;border-radius:16px;padding:20px}dialog::backdrop{background:#000a}dialog input[type=search]{width:100%;margin:16px 0 10px}.chips{display:flex;gap:7px;flex-wrap:wrap}.chip{padding:7px 10px;background:#202a3b;border-radius:7px;color:#c3d1e5;font-size:12px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:12px}.cards .panel{margin:0}.num{font-variant-numeric:tabular-nums}details{margin-top:22px;border:1px solid var(--border);border-radius:10px;padding:12px}summary{cursor:pointer;color:var(--muted)}footer{color:var(--muted);font-size:12px;line-height:1.6;margin-top:28px}[hidden]{display:none!important}@media(max-width:650px){main{padding:18px 12px}.stats{gap:6px}.stat{padding:10px}.stat strong{font-size:20px}.toolbar button{flex:1}.tabbar button{padding:10px 7px}.panel{padding:12px}}
+</style></head><body><main>
+<header class="between"><div><h1>ArbCanada <small style="font-size:12px;letter-spacing:0">V10</small></h1><div class="muted">Ontario odds analytics</div></div><span class="pill" id="mode">Ontario-labelled feeds</span></header>
+<section class="stats" aria-label="Snapshot"><div class="stat"><small>Opportunities</small><strong id="count">—</strong><small id="countSub">Selected feeds</small></div><div class="stat"><small>Last snapshot</small><strong id="fresh">—</strong><small id="freshSub">Manual scan</small></div><div class="stat"><small>API credits left</small><strong id="quota">—</strong><small>The Odds API</small></div></section>
+<div class="toolbar"><button id="bookButton">Sportsbooks</button><button id="sportButton">Sports</button><button id="marketButton">Markets</button><span class="grow"></span><button class="primary" id="scan">Scan selected</button></div>
+<div class="row between muted"><span id="coverage">No snapshot yet</span><span id="cost"></span></div><p id="notice" role="status" class="warning"></p>
+<nav class="tabbar" aria-label="Views"><button data-tab="arbs" class="active">Opportunities</button><button data-tab="closest">Market comparison</button><button data-tab="odds">All odds</button><button data-tab="research">Reference prices</button></nav>
+<section id="results" aria-live="polite"></section>
+<section id="research" hidden><div class="panel"><h2>Reference prices — not Ontario verified</h2><p class="muted">US and international feeds stay outside the Ontario calculation. Matching a brand name is not evidence of matching odds. Use this page to compare a reference price with an independently observed Ontario price, for the same event, outcome, line and settlement rules.</p><div class="row"><button id="us">Load US reference prices</button><button id="papi">Load OddsPapi reference prices (NHL)</button><span id="refquota" class="muted"></span></div><p id="refnotice" class="warning" role="status"></p><div class="row"><input id="refsearch" type="search" placeholder="Search reference book or event" aria-label="Search reference prices" class="grow"><select id="refsource" aria-label="Reference provider"><option value="us">US reference</option><option value="papi">OddsPapi global</option></select></div><div id="refresults"></div></div></section>
+<details><summary>Settings &amp; snapshot details</summary><div class="row" style="margin-top:12px"><label>Odds format <select id="format"><option value="decimal">Decimal</option><option value="american">American</option></select></label><label>Hypothetical stake <input id="stake" type="number" min="1" max="1000000" step="1" value="100" style="width:100px"></label><label>Minimum ROI % <input id="roi" type="number" min="0" step="0.1" value="0" style="width:85px"></label></div><p class="muted" id="detailsText"></p></details>
+<footer>Analysis only. Pre-game snapshots, not guaranteed live or executable prices. Ontario labels identify the provider's feed, not eligibility or identical settlement rules. Stale quotes and started events are excluded from calculations. Whole-number spread/total lines can push. No automatic betting.</footer>
+</main>
+<dialog id="picker"><div class="row between"><h2 id="pickerTitle"></h2><button id="closePicker" aria-label="Close filter">✕</button></div><input id="search" type="search" placeholder="Search" aria-label="Search options"><div class="row" style="margin-bottom:12px"><button id="all">All</button><button id="none">None</button><span class="grow"></span><small id="selectedCount"></small></div><div class="list" id="choices"></div><p class="muted" id="pickerHint"></p><button class="primary" id="apply" style="width:100%">Done</button></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id); const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};const put=(id,x)=>$(id).textContent=x;const read=(k,d)=>{try{return JSON.parse(localStorage.getItem('arb10_'+k))??d}catch{return d}};const save=(k,v)=>{try{localStorage.setItem('arb10_'+k,JSON.stringify(v))}catch{}};
+const marketNames={h2h:'Moneyline',spreads:'Spread / puck line',totals:'Total / over-under'};const defaultSports=[{key:'icehockey_nhl',title:'NHL',group:'Hockey'},{key:'basketball_nba',title:'NBA',group:'Basketball'},{key:'americanfootball_nfl',title:'NFL',group:'Football'},{key:'baseball_mlb',title:'MLB',group:'Baseball'},{key:'basketball_ncaab',title:'NCAAB',group:'Basketball'},{key:'americanfootball_ncaaf',title:'NCAAF',group:'Football'}];
+let actionError='',catalog=[],catalogLoaded=false,providers=[],status=null,off=new Set(read('off',[])),sports=new Set(read('sports',['icehockey_nhl'])),markets=new Set(read('markets',['h2h'])),tab='arbs',busy=false,seq=0,picker='',refs={us:[],papi:[]},refAt={us:null,papi:null};
+let format=read('format','decimal');$('format').value=format;const refCompare=new Map();
+const api=async(url,body)=>{const r=await fetch(url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Arb-Request':'1'},body:JSON.stringify(body)});if(!r.ok){let msg='HTTP '+r.status;try{const x=await r.json();if(typeof x.detail==='string')msg=x.detail}catch{}throw Error(msg)}return r.json()};
+const age=iso=>{if(!iso)return '—';const s=Math.max(0,Math.floor((Date.now()-Date.parse(iso))/1000));return s<60?s+'s ago':s<3600?Math.floor(s/60)+'m ago':Math.floor(s/3600)+'h ago'};const odds=x=>format==='american'?(x>=2?'+'+Math.round((x-1)*100):String(Math.round(-100/(x-1)))):Number(x).toFixed(2);const label=x=>x.outcome+(x.point==null?'':' '+(x.point>0?'+':'')+x.point);const sportName=k=>[...catalog,...defaultSports].find(x=>x.key===k)?.title||k;const date=x=>x?new Date(x).toLocaleString():'';
+const books=()=> (status?.book_regions||[]).filter(b=>b.region==='ontario'||status?.mode==='demo');const chosenBooks=()=>books().filter(b=>!off.has(b.name)).map(b=>b.name);const selection=()=>({sports:[...sports],markets:[...markets]});const estimate=()=>sports.size*markets.size;
+function controls(){put('bookButton','Sportsbooks · '+chosenBooks().length+'/'+books().length);put('sportButton','Sports · '+sports.size);put('marketButton','Markets · '+markets.size);put('cost','Next Ontario scan: up to '+estimate()+' credits');$('scan').disabled=busy||!status||!sports.size||!markets.size;put('scan',busy?'Scanning…':'Scan selected');$('us').disabled=busy||!sports.size||!markets.size;$('papi').disabled=busy||!providers.some(x=>x.provider==='oddspapi');put('fresh',age(status?.last_scan));put('quota',status?.credits_remaining==null?'—':status.credits_remaining+' / '+(status.quota_limit||500));put('coverage',status?.last_scan?`${status.events} events fetched · ${status.quotes} prices (all Canadian feeds) · ${chosenBooks().length} Ontario feeds selected`:'No snapshot yet — choose sports and scan');put('detailsText',status?`Last scan selection: ${(status.last_selection?.sports||status.configured_sports||[]).map(sportName).join(', ')} · ${(status.last_selection?.markets||String(status.configured_markets).split(',')).map(x=>marketNames[x]||x).join(', ')}. Quote freshness limit ${status.max_age_seconds}s. ${status.auto_scan?'Scheduled scans use server defaults.':'Manual scans only.'} Quota reserve: ${status.credit_reserve}.`:'Waiting for server.');const p=providers.find(x=>x.provider==='oddspapi');put('refquota',p?.credits_remaining==null?'OddsPapi quota not checked':'OddsPapi: '+p.credits_remaining+' / '+p.quota_limit+' left');}
+function empty(text){return el('div','empty',text)}function makeTable(head,rows){const wrap=el('div','tablewrap'),t=el('table'),h=el('thead'),r=el('tr');head.forEach(x=>r.append(el('th','',x)));h.append(r);t.append(h);const b=el('tbody');rows.forEach(row=>{const tr=el('tr');row.forEach(x=>{const td=el('td');if(x instanceof Node)td.append(x);else td.textContent=x??'—';tr.append(td)});b.append(tr)});t.append(b);wrap.append(t);return wrap}
+function eventTitle(x){const n=el('div','',x.event_name);n.append(el('small','',sportName(x.sport)+' · '+date(x.commence)));return n}
+function showRows(data){const root=$('results');root.replaceChildren();if(!status?.last_scan){root.append(empty('No odds fetched yet. Select sports and markets, then scan.'));return}if(!chosenBooks().length){root.append(empty('No Ontario-labelled sportsbooks selected or returned in this snapshot.'));return}if(!data.length){root.append(empty(tab==='arbs'?'No qualifying opportunities in the selected fresh snapshot. See market comparison or all odds to inspect the data.':'No comparable data for this selection. Check quote timestamps.'));return}
+if(tab==='arbs'){const grid=el('div','cards');for(const a of data){const card=el('article','panel');const title=el('div','row between');title.append(eventTitle(a),el('strong','positive',`+${a.roi_pct.toFixed(2)}% theoretical`));card.append(title,el('p','muted',marketNames[a.market]||a.market),makeTable(['Outcome','Ontario feed','Odds','Hypothetical stake'],a.legs.map(l=>[label(l),l.book,odds(l.odds),'$'+l.stake.toFixed(2)])),el('p','muted','Oldest quote '+age(a.oldest_quote)+' · Conditional on matching settlement rules.'));grid.append(card)}root.append(grid)}else if(tab==='closest'){root.append(makeTable(['Event','Market','Prices','Implied'],data.map(x=>[eventTitle(x),marketNames[x.market]||x.market,x.legs.map(l=>label(l)+' · '+odds(l.odds)+' ('+l.book+')').join(' / '),x.implied_pct.toFixed(2)+'%'])))}else if(tab==='odds'){for(const e of data){const p=el('article','panel');p.append(eventTitle(e),el('p','muted',(marketNames[e.market]||e.market)+(e.started?' · Event started':'')),makeTable(['Sportsbook',...e.columns],e.rows.map(r=>[r.book,...e.columns.map(c=>{if(r.odds[c]==null)return '—';const n=el('span',r.stale[c]?'muted':'',odds(r.odds[c]));n.append(el('small','', (r.stale[c]?'Stale · ':'')+age(r.updated[c])));return n})])));root.append(p)}}}
+async function refresh(){const id=++seq;try{const p=await api('/api/providers');if(id!==seq)return;providers=p.providers;status=providers.find(x=>x.provider==='oddsapi')||null;controls();if(!status){put('notice','Configure The Odds API to use the Ontario dashboard.');return}put('mode',status.mode==='demo'?'SIMULATED DATA':'Ontario-labelled feeds');if(status.error)put('notice',status.error);else if(!busy)put('notice',actionError);const q=new URLSearchParams({provider:'oddsapi',books:chosenBooks().join('|')});q.set('stake',String(Math.max(1,Math.min(1000000,Number($('stake').value)||100))));q.set('min_roi',String(Math.max(0,Number($('roi').value)||0)));const path=tab==='closest'?'/api/closest?limit=200&':tab==='odds'?'/api/odds?':'/api/arbs?';const [countData,data]=await Promise.all([api('/api/arbs?'+q),tab==='research'?Promise.resolve([]):api(path+q)]);if(id!==seq)return;put('count',countData.length);if(tab!=='research')showRows(data)}catch(e){if(id===seq)put('notice',e.message)}}
+async function loadCatalog(){if(catalogLoaded)return;try{const d=await api('/api/sports');catalog=d.sports.sort((a,b)=>(a.group+' '+a.title).localeCompare(b.group+' '+b.title));catalogLoaded=true;const allowed=new Set(catalog.map(x=>x.key));allowed.add('upcoming');sports=new Set([...sports].filter(k=>allowed.has(k)));save('sports',[...sports]);controls()}catch(e){put('notice','Sports catalogue unavailable: '+e.message)}}
+async function scan(){if(busy)return;const s=selection();if(!s.sports.length||!s.markets.length)return;if(status?.mode!=='demo'&&!confirm('Fetch the selected Canadian markets? Up to '+estimate()+' API credits.'))return;actionError='';busy=true;controls();put('notice','Fetching selected sports…');try{const r=await api(status.mode==='demo'?'/api/scan?provider=oddsapi':'/api/ontario/scan',status.mode==='demo'?{}:s);if(r.error)actionError=r.error}catch(e){actionError=e.message}finally{busy=false;await refresh()}}
+function options(){if(picker==='books')return books().map(b=>({key:b.name,title:b.name.replace(' (CA - ON)',''),sub:status.mode==='demo'?'Simulated feed':'Ontario-labelled feed'}));if(picker==='sports')return [{key:'upcoming',title:'Next 8 games across sports',sub:'Quick snapshot — not every game'},...(catalogLoaded?catalog:defaultSports).map(x=>({key:x.key,title:x.title,sub:x.group}))];return Object.entries(marketNames).map(([key,title])=>({key,title,sub:''}))}
+const selected=k=>picker==='books'?!off.has(k):(picker==='sports'?sports:markets).has(k);function toggle(k,on){if(picker==='books'){on?off.delete(k):off.add(k);save('off',[...off])}else{const set=picker==='sports'?sports:markets;if(picker==='sports'&&on){if(k==='upcoming')set.clear();else set.delete('upcoming')}on?set.add(k):set.delete(k);save(picker,[...set])}controls();renderPicker()}
+function renderPicker(){const list=$('choices'),filter=$('search').value.toLowerCase();list.replaceChildren();const opts=options();for(const x of opts.filter(x=>(x.title+' '+x.sub).toLowerCase().includes(filter))){const row=el('label','choice'),check=el('input');check.type='checkbox';check.checked=selected(x.key);check.addEventListener('change',()=>toggle(x.key,check.checked));const avatar=el('span','initials',x.title.slice(0,2).toUpperCase()),text=el('div','grow',x.title);text.append(el('small','',x.sub));text.lastChild.style.display='block';row.append(avatar,text,check);list.append(row)}put('selectedCount',opts.filter(x=>selected(x.key)).length+' selected');put('pickerHint',picker==='books'?'Filters the existing snapshot. No additional API credits.':picker==='sports'?'Select active leagues. All selects the loaded non-futures catalogue, excluding the quick snapshot.':'Full-game markets only; coverage depends on provider.');}
+async function openPicker(p){picker=p;put('pickerTitle',p==='books'?'Choose Ontario sportsbooks':p==='sports'?'Choose sports':'Choose markets');$('search').value='';renderPicker();$('picker').showModal();if(p==='sports'){await loadCatalog();if(picker==='sports'&&$('picker').open)renderPicker()}}
+function bulk(on){if(picker==='books'){for(const x of options())on?off.delete(x.key):off.add(x.key);save('off',[...off])}else{const set=picker==='sports'?sports:markets;set.clear();if(on)for(const x of options())if(x.key!=='upcoming')set.add(x.key);save(picker,[...set])}controls();renderPicker()}
+function showReference(){const type=$('refsource').value,root=$('refresults');root.replaceChildren();const term=$('refsearch').value.toLowerCase();const rows=refs[type].filter(q=>(q.book+' '+q.event_name+' '+q.outcome).toLowerCase().includes(term));if(!rows.length){root.append(empty('No reference prices loaded or matched.'));return}root.append(el('p','muted',rows.length+' prices · showing first '+Math.min(rows.length,250)+' · fetched '+age(refAt[type])+'. Enter an independently observed Ontario decimal price to compare only that quote.'));root.append(makeTable(['Book / feed','Event / outcome','Reference decimal','Ontario observation'],rows.slice(0,250).map(q=>{const title=el('div','',q.book);title.append(el('small','warning',type==='us'?'US feed — unverified':'Global feed — unverified'));const ev=eventTitle(q);ev.append(el('small','',label(q)+' · '+(marketNames[q.market]||q.market)));const value=el('div','num',Number(q.odds).toFixed(2));value.append(el('small','',age(q.updated)));const cell=el('div');const field=el('input');field.type='number';field.min='1.01';field.step='0.01';field.placeholder='Ontario decimal';field.setAttribute('aria-label','Ontario decimal price for '+q.book+' '+label(q));field.style.width='132px';const key=[type,q.event_id,q.market,q.book,q.outcome,q.point,q.updated,q.odds].join('|');field.value=refCompare.get(key)||'';const note=el('small');const update=()=>{const n=Number(field.value);refCompare.set(key,field.value);note.textContent=n>1?(Math.abs(n-q.odds)<.00001?'Same observed price (not feed verification)':'Different by '+(n-q.odds).toFixed(2)):'Enter a price to compare'};field.addEventListener('input',update);update();cell.append(field,note);return[title,ev,value,cell]})))}
+async function reference(type){if(busy||!confirm(type==='us'?'Load US reference data? Up to '+estimate()+' The Odds API credits.':'Load up to two NHL fixtures from OddsPapi? Uses its separate request allowance.'))return;busy=true;controls();put('refnotice','Fetching reference prices…');try{if(type==='us'){const r=await api('/api/reference/us',selection());refs.us=r.quotes}else{const s=await api('/api/scan?provider=oddspapi',{});if(s.error)throw Error(s.error);const board=await api('/api/odds?provider=oddspapi');refs.papi=board.flatMap(e=>e.rows.flatMap(r=>Object.keys(r.odds).map(c=>({book:r.book,event_id:e.event_name,event_name:e.event_name,market:e.market,sport:e.sport,commence:e.commence,outcome:c,odds:r.odds[c],updated:r.updated[c]}))))}refAt[type]=new Date().toISOString();$('refsource').value=type;put('refnotice','Reference only — no prices merged into Ontario calculations.');showReference()}catch(e){put('refnotice',e.message)}finally{busy=false;await refresh()}}
+$('bookButton').onclick=()=>openPicker('books');$('sportButton').onclick=()=>openPicker('sports');$('marketButton').onclick=()=>openPicker('markets');$('closePicker').onclick=$('apply').onclick=()=>{$('picker').close()};$('picker').addEventListener('close',refresh);$('search').oninput=renderPicker;$('all').onclick=()=>bulk(true);$('none').onclick=()=>bulk(false);$('scan').onclick=scan;$('us').onclick=()=>reference('us');$('papi').onclick=()=>reference('papi');$('refsearch').oninput=showReference;$('refsource').onchange=showReference;$('format').onchange=()=>{format=$('format').value;save('format',format);refresh()};$('stake').onchange=$('roi').onchange=refresh;
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));$('research').hidden=tab!=='research';$('results').hidden=tab==='research';if(tab==='research')showReference();refresh()});controls();refresh();setInterval(()=>{if(!busy&&!$('picker').open&&document.visibilityState==='visible')refresh()},15000);
 </script></body></html>

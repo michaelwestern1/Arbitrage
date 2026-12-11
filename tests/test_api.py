@@ -72,7 +72,12 @@ def test_live_source_with_mocked_http(tmp_path):
         text = ""
         def json(self): return ev
     class S:
-        def get(self, *a, **k): return R()
+        def get(self, *a, **k):
+            if a[0].endswith('/sports'):
+                r = R()
+                r.json = lambda: [{'key':'icehockey_nhl','active':True,'has_outrights':False}]
+                return r
+            return R()
     cfg = Config(mode="live", api_key="k", db_path=str(tmp_path / "l.db"))
     src = LiveSource(cfg); src.client.http = S()
     with TestClient(create_app(cfg, src, start_scheduler=False)) as c:
