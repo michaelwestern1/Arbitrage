@@ -137,3 +137,12 @@ providers, unknown participants, ambiguous lines and conflicting values are
 not inferred. The mapping assumes OddsRelay uses the event's explicit home
 and away fields; provider settlement semantics and live prices are not
 verified by these offline tests. No API calls or spending changes.
+
+### V22 — editable calculator and multi-sport reliability checks
+
+- The hypothetical calculator accepts edits to either individual amount or the total amount directly. Other fields recompute using the existing rounded allocation function. The last edited amount anchors the calculation; whole-dollar rounding and conservative payout summaries remain available. The calculator is a simulation, not a bet-placement tool.
+- Explicit league-scoped NBA, NFL and MLB code/name aliases supplement the existing NHL aliases. Synthetic fixtures exercise team identity, points/runs/goals units, conflicting lines, and cross-provider fixture matching. No fuzzy player/team name merging is introduced, and the provider-specific positional NHL parser is not assumed to apply to other sports.
+- Standard Canadian research excludes a book's market when the latest timestamp contains conflicting prices for the same outcome. Identical duplicates are deduplicated and newer observations supersede older ones. Reversed home/away fixtures are not joined across providers. Advanced player-name tests check accents, suffixes, conflicting names and separate market keys; boolean lines are rejected.
+- Data sources & limits now reports pagination status for each retained supplemental batch. A next cursor or a full 100-event page is flagged, and a missing cursor is reported as such (not as proof of completeness). No automatic page requests or extra API charges have been added.
+- This is an offline audit using synthetic non-NHL fixtures, not live verification of other sports, provider settlement, Ontario availability, or full pagination. Existing budget limits and regional separation remain unchanged.
+- Run `python -m pytest -q`. The optional calculator browser regression test uses local Chromium and Playwright when installed; it stubs network requests and uses synthetic data.

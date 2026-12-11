@@ -12,6 +12,7 @@ from .relay_markets import kind, raw_keys
 
 def parse(r, league, home, away, k):
     raw=str(r.get('outcome') or '').strip(); point=r.get('point'); subj=r.get('subject'); subject=''
+    if isinstance(point,bool): return None
     if k=='winner':
         t=team(raw,league)
         if t in (home,away): return t,None,''

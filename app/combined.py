@@ -60,9 +60,41 @@ def _nhl_aliases():
 
 NHL = _nhl_aliases()
 
+# Explicit code + nickname aliases, scoped by league. No city-only or fuzzy
+# matches for these leagues; unobserved live provider formats remain unverified.
+OTHER_TEAMS = {
+    'basketball_nba': """ATL|Atlanta Hawks;BOS|Boston Celtics;BKN BRK|Brooklyn Nets;CHA|Charlotte Hornets;CHI|Chicago Bulls;CLE|Cleveland Cavaliers;DAL|Dallas Mavericks;DEN|Denver Nuggets;DET|Detroit Pistons;GS GSW|Golden State Warriors;HOU|Houston Rockets;IND|Indiana Pacers;LAC|Los Angeles Clippers;LAL|Los Angeles Lakers;MEM|Memphis Grizzlies;MIA|Miami Heat;MIL|Milwaukee Bucks;MIN|Minnesota Timberwolves;NO NOP|New Orleans Pelicans;NY NYK|New York Knicks;OKC|Oklahoma City Thunder;ORL|Orlando Magic;PHI|Philadelphia 76ers;PHX PHO|Phoenix Suns;POR|Portland Trail Blazers;SAC|Sacramento Kings;SA SAS|San Antonio Spurs;TOR|Toronto Raptors;UTA UTH|Utah Jazz;WAS WSH|Washington Wizards""",
+    'americanfootball_nfl': """ARI|Arizona Cardinals;ATL|Atlanta Falcons;BAL|Baltimore Ravens;BUF|Buffalo Bills;CAR|Carolina Panthers;CHI|Chicago Bears;CIN|Cincinnati Bengals;CLE|Cleveland Browns;DAL|Dallas Cowboys;DEN|Denver Broncos;DET|Detroit Lions;GB GNB|Green Bay Packers;HOU|Houston Texans;IND|Indianapolis Colts;JAX JAC|Jacksonville Jaguars;KC KCC|Kansas City Chiefs;LV LVR|Las Vegas Raiders;LAC|Los Angeles Chargers;LAR|Los Angeles Rams;MIA|Miami Dolphins;MIN|Minnesota Vikings;NE NEP|New England Patriots;NO NOS|New Orleans Saints;NYG|New York Giants;NYJ|New York Jets;PHI|Philadelphia Eagles;PIT|Pittsburgh Steelers;SF SFO|San Francisco 49ers;SEA|Seattle Seahawks;TB TBB|Tampa Bay Buccaneers;TEN|Tennessee Titans;WAS WSH|Washington Commanders""",
+    'baseball_mlb': """ARI AZ|Arizona Diamondbacks;ATL|Atlanta Braves;BAL|Baltimore Orioles;BOS|Boston Red Sox;CHC|Chicago Cubs;CWS CHW|Chicago White Sox;CIN|Cincinnati Reds;CLE|Cleveland Guardians;COL|Colorado Rockies;DET|Detroit Tigers;HOU|Houston Astros;KC KCR|Kansas City Royals;LAA|Los Angeles Angels;LAD|Los Angeles Dodgers;MIA|Miami Marlins;MIL|Milwaukee Brewers;MIN|Minnesota Twins;NYM|New York Mets;NYY|New York Yankees;PHI|Philadelphia Phillies;PIT|Pittsburgh Pirates;SD SDP|San Diego Padres;SF SFG|San Francisco Giants;SEA|Seattle Mariners;STL|St Louis Cardinals;TB TBR|Tampa Bay Rays;TEX|Texas Rangers;TOR|Toronto Blue Jays;WSH WAS|Washington Nationals""",
+}
+
+def _other_aliases():
+    maps={}
+    for league,rows in OTHER_TEAMS.items():
+        aliases={}
+        for row in rows.split(';'):
+            codes, full=row.split('|'); canonical=norm(full)
+            # Codes are explicit, and any suffix must be an exact trailing
+            # segment of the full name. No single-city aliases are generated.
+            words=canonical.split()
+            aliases[canonical]=canonical
+            for code in codes.split():
+                for i in range(1,len(words)):
+                    aliases[norm(code+' '+' '.join(words[i:]))]=canonical
+        maps[league]=aliases
+    return maps
+
+OTHER_ALIASES=_other_aliases()
+
 def team(s,league):
     n=norm(s)
-    return NHL.get(n,n) if league=='icehockey_nhl' else n
+    return (NHL if league=='icehockey_nhl' else OTHER_ALIASES.get(league,{})).get(n,n)
+
+def expected_unit(league):
+    if league.startswith(('icehockey','soccer')): return 'goals'
+    if league.startswith(('basketball','americanfootball')): return 'points'
+    if league.startswith('baseball'): return 'runs'
+    return None
 
 def stamp(s):
     try:
@@ -78,6 +110,8 @@ def convert_outcome(r,league,home,away,market,source=None):
     raw=str(r.get('outcome') or '').strip().replace('−','-'); point=r.get('point')
     if isinstance(point, str): point=point.strip().replace('−','-')
     if isinstance(point, bool): return None
+    unit=re.search(r'\s+(goals|points|runs)$',raw,re.I)
+    if unit and expected_unit(league) and unit.group(1).lower()!=expected_unit(league): return None
     if market=='h2h':
         t=team(raw,league)
         if t in (home,away): return t,None
@@ -188,7 +222,7 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
             for x in extras:
                 near=[z for z in bases if abs(z['start']-x['start'])<=timedelta(minutes=10)]
                 same_source=[z for z in extras if z['key'][0]==x['key'][0] and abs(z['start']-b['start'])<=timedelta(minutes=10)]
-                if len(near)==1 and near[0] is b and len(same_source)==1:
+                if len(near)==1 and near[0] is b and len(same_source)==1 and x['ordered_teams']==b['ordered_teams']:
                     attach.append(x);used.add(x['key']);matched+=1
             if attach: pools.append([b]+attach)
         pools.extend([x] for x in extras if x['key'] not in used)
@@ -196,7 +230,7 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
     for pool in pools:
         anchor=pool[0]; league,(home,away)=anchor['signature']; event_id='research:'+str(anchor['key']); start=min(g['start'] for g in pool)
         # Require a complete market at each source/book before combining. Keep sources separate until this step.
-        shapes=defaultdict(dict)
+        shapes=defaultdict(dict); conflicting=defaultdict(set)
         for g in pool:
             for q,(o,p),region,source in g['rows']:
                 if q.updated.tzinfo is None or not timedelta(0)<=now-q.updated<=max_age:
@@ -208,9 +242,14 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
                     exclusions['Unsupported or push-capable line']+=1; continue
                 k=(source,q.book,q.market,line,region)
                 old=shapes[k].get(o)
-                if old is None or q.updated>old.updated: shapes[k][o]=q
+                if old is None or q.updated>old.updated:
+                    shapes[k][o]=q; conflicting[k].discard(o)
+                elif q.updated==old.updated and q.odds!=old.odds:
+                    conflicting[k].add(o)
         options=defaultdict(list)
         for (src,name,mk,line,region),outs in shapes.items():
+            if conflicting[(src,name,mk,line,region)]:
+                exclusions['Conflicting same-time quote (market prices)']+=len(outs); continue
             expected={'Over','Under'} if mk=='totals' else {home,away,'Draw'} if mk=='h2h' and league.startswith('soccer') else {home,away}
             if set(outs)!=expected:
                 exclusions['Incomplete outcome set (prices)']+=len(outs); continue

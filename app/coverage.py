@@ -87,7 +87,7 @@ class Coverage:
         self.keys={'pingodds':os.getenv('PINGODDS_API_KEY',''),'oddsrelay':os.getenv('ODDSRELAY_KEY','')}
         self.lock=threading.Lock(); self.snapshots={}; self.quotas={}; self.batches={}
     def status(self):
-        return {'providers':[{'name':p,'configured':bool(k),'quota':self.quotas.get(p),'snapshot':self.snapshots.get(p,{}).get('summary')} for p,k in self.keys.items()], 'directory':{'oddsapi':ODDS_BOOKS,'pingodds':list(PING_BOOKS.values()),'oddsrelay':RELAY_BOOKS}, 'sports':{'pingodds':PING_LEAGUES,'oddsrelay':RELAY_SPORTS}}
+        return {'providers':[{'name':p,'configured':bool(k),'quota':self.quotas.get(p),'snapshot':self.snapshots.get(p,{}).get('summary')} for p,k in self.keys.items()], 'batches':[{'provider':p,**snap['summary']} for (p,_,_),snap in list(self.batches.items())], 'directory':{'oddsapi':ODDS_BOOKS,'pingodds':list(PING_BOOKS.values()),'oddsrelay':RELAY_BOOKS}, 'sports':{'pingodds':PING_LEAGUES,'oddsrelay':RELAY_SPORTS}}
     def get(self,p,path,params):
         base={'pingodds':'https://api.pingodds.com','oddsrelay':'https://api.oddsrelay.io'}[p]
         r=requests.get(base+path,params=params,headers={'Authorization':'Bearer '+self.keys[p],'Accept-Encoding':'gzip'},timeout=25,allow_redirects=False)
@@ -125,7 +125,7 @@ class Coverage:
         if market not in ('h2h','spreads','totals') and not (p=='oddsrelay' and (market=='all' or market.startswith('raw:'))): raise CoverageError('Unsupported market')
         if not self.lock.acquire(False): raise CoverageError('Trial request already running')
         try:
-            billing=None
+            billing=None; page_status='unknown'; page_events=None
             if p=='pingodds':
                 if sport not in PING_LEAGUES: raise CoverageError('Unsupported PingOdds league')
                 data=self.get(p,'/v2/odds',{'league':sport,'markets':market,'books':','.join(PING_BOOKS)})
@@ -143,8 +143,11 @@ class Coverage:
                 rows=parse_relay(data)
                 narrow=raw_keys(market)
                 if narrow: rows=[r for r in rows if r['market'] in narrow]
-                partial=bool(data.get('meta',{}).get('next_cursor'))
-            summary={'fetched_at':datetime.now(timezone.utc).isoformat(),'books':sorted({r['book'] for r in rows}),'prices':len(rows),'events':len({(r['event_name'],r['commence']) for r in rows}),'partial':partial,'sport':sport,'market':market,'quota':self.quotas.get(p)}
+                meta=data.get('meta') or {}
+                partial=bool(meta.get('next_cursor'))
+                page_events=len(data.get('data',[]))
+                page_status='more pages reported' if partial else ('page limit reached; completeness unknown' if page_events>=params['limit'] else 'no next cursor reported')
+            summary={'fetched_at':datetime.now(timezone.utc).isoformat(),'books':sorted({r['book'] for r in rows}),'prices':len(rows),'events':len({(r['event_name'],r['commence']) for r in rows}),'partial':partial,'page_status':page_status,'page_events':page_events,'sport':sport,'market':market,'quota':self.quotas.get(p)}
             if billing is not None: summary['billing']=billing
             result={'summary':summary,'rows':rows}; self.snapshots[p]=result
             # Broad snapshots replace narrower ones for the same provider/league, to avoid double-counting.
