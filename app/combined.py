@@ -1,0 +1,172 @@
+"""Conservative, conditional research comparisons. Never promote a CA feed to ON.
+Only exact known leagues, matching two teams and an unambiguous start time are joined.
+No live wagering or guarantee of regional prices / settlement equivalence.
+"""
+from collections import defaultdict
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+import re
+import math
+import unicodedata
+from arbcanada.engine import Quote, find_arbs
+from .directory import book_id
+from .regions import classify_book
+
+LEAGUES = {
+ 'ice_hockey_nhl':'icehockey_nhl', 'icehockey_nhl':'icehockey_nhl',
+ 'basketball_usa_nba':'basketball_nba', 'basketball_nba':'basketball_nba',
+ 'american_football_nfl':'americanfootball_nfl','americanfootball_nfl':'americanfootball_nfl',
+ 'baseball_mlb':'baseball_mlb','baseball_usa_mlb':'baseball_mlb',
+ 'american_football_ncaa':'americanfootball_ncaaf','american_football_ncaa_regular_season':'americanfootball_ncaaf','american_football_ncaaf':'americanfootball_ncaaf','americanfootball_ncaaf':'americanfootball_ncaaf',
+ 'basketball_ncaa_regular_season':'basketball_ncaab','basketball_ncaab':'basketball_ncaab','basketball_usa_ncaab':'basketball_ncaab',
+ 'soccer_english_premier_league':'soccer_epl','soccer_premier_league':'soccer_epl','soccer_epl':'soccer_epl',
+ 'soccer_usa_mls':'soccer_usa_mls', 'soccer_uefa_champs_league':'soccer_uefa_champs_league',
+ 'soccer_spain_la_liga':'soccer_spain_la_liga','soccer_germany_bundesliga':'soccer_germany_bundesliga',
+ 'soccer_italy_serie_a':'soccer_italy_serie_a','soccer_france_ligue_one':'soccer_france_ligue_one',
+ 'tennis_atp':'tennis_atp','tennis_wta':'tennis_wta',
+}
+# Explicit city aliases only for unambiguous NHL franchises. No fuzzy matching.
+NHL = {'anaheim':'anaheim ducks','boston':'boston bruins','buffalo':'buffalo sabres','calgary':'calgary flames','carolina':'carolina hurricanes','chicago':'chicago blackhawks','colorado':'colorado avalanche','columbus':'columbus blue jackets','dallas':'dallas stars','detroit':'detroit red wings','edmonton':'edmonton oilers','florida':'florida panthers','los angeles':'los angeles kings','la kings':'los angeles kings','minnesota':'minnesota wild','montreal':'montreal canadiens','nashville':'nashville predators','new jersey':'new jersey devils','ny islanders':'new york islanders','ny rangers':'new york rangers','ottawa':'ottawa senators','philadelphia':'philadelphia flyers','pittsburgh':'pittsburgh penguins','san jose':'san jose sharks','seattle':'seattle kraken','st louis':'st louis blues','tampa bay':'tampa bay lightning','toronto':'toronto maple leafs','vancouver':'vancouver canucks','vegas':'vegas golden knights','washington':'washington capitals','winnipeg':'winnipeg jets'}
+
+def norm(s):
+    return ' '.join(re.findall(r'[a-z0-9]+', ''.join(c for c in unicodedata.normalize('NFKD',str(s or '').lower()) if not unicodedata.combining(c))))
+
+def team(s,league):
+    n=norm(s)
+    return NHL.get(n,n) if league=='icehockey_nhl' else n
+
+def stamp(s):
+    try:
+        x=datetime.fromisoformat(str(s).replace('Z','+00:00'))
+        return x if x.tzinfo is not None else None
+    except (ValueError,TypeError): return None
+
+def teams_from_name(name):
+    parts=name.split(' @ ')
+    return (parts[1],parts[0]) if len(parts)==2 else ('','')
+
+def convert_outcome(r,league,home,away,market):
+    raw=str(r.get('outcome') or '').strip(); point=r.get('point')
+    if market=='h2h':
+        t=team(raw,league)
+        if t in (home,away): return t,None
+        if norm(raw) in ('draw','tie'): return 'Draw',None
+        return None
+    # Provider may embed the line in the outcome text rather than a numeric field.
+    if market=='totals':
+        m=re.fullmatch(r'(over|under)(?:\s+([+-]?\d+(?:\.\d+)?)(?:\s+(?:goals|points|runs))?)?',raw,re.I)
+    else:
+        m=re.fullmatch(r'(.+?)\s+([+-]\d+(?:\.\d+)?)(?:\s+(?:goals|points|runs))?',raw,re.I)
+        if not m and point is not None:
+            t=team(raw,league)
+            if t not in (home,away): return None
+            try: return t,float(point)
+            except (ValueError,TypeError): return None
+    if not m: return None
+    label=m.group(1); line=m.group(2)
+    try:
+        p=float(point if point is not None else line)
+        if not math.isfinite(p) or (line is not None and float(line)!=p): return None
+    except (TypeError,ValueError): return None
+    if market=='totals': return label.title(),p
+    # Home/Away can refer to bookmaker's order. Reject unless explicit actual team.
+    t=team(label,league)
+    if t not in (home,away): return None
+    return t,p
+
+def combined_research(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(minutes=10),now=None,min_roi=0):
+    now=now or datetime.now(timezone.utc)
+    allowed=lambda b: selected is None or book_id(b) in selected
+    groups={}; rejected=0
+    def add_event(source,eid,league,h,a,start,name):
+        key=(source,str(eid),league)
+        h,a=team(h,league),team(a,league)
+        if not eid or not h or not a or h==a or not start or start<=now: return None
+        signature=(league,tuple(sorted((h,a))))
+        if key not in groups: groups[key]={'key':key,'signature':signature,'start':start,'name':name,'rows':[],'bad':False}
+        g=groups[key]
+        if g['signature']!=signature or g['start']!=start: g['bad']=True; return None
+        return g
+    for q in base:
+        if not allowed(q.book) or classify_book(q.book,'oddsapi')['region']!='ontario': continue
+        if (sports is not None and q.sport not in sports) or (markets is not None and q.market not in markets): continue
+        if not q.commence or q.commence.tzinfo is None: continue
+        h,a=teams_from_name(q.event_name); g=add_event('oddsapi',q.event_id,q.sport,h,a,q.commence,q.event_name)
+        if g:
+            o=convert_outcome({'outcome':q.outcome,'point':q.point},q.sport,team(h,q.sport),team(a,q.sport),q.market)
+            if o: g['rows'].append((q,o,'Ontario-labelled','oddsapi'))
+    for batch in batches:
+        source=batch['provider']
+        if source not in ('oddsrelay','pingodds'): continue
+        for r in batch['rows']:
+            b=r.get('book',''); region=r.get('region',''); raw_league=r.get('competition') or r.get('sport')
+            league=LEAGUES.get(raw_league)
+            if not league or (sports is not None and league not in sports) or not allowed(b): continue
+            if book_id(b) in {'playalberta','playnow','miseojeu','stx','stxca'}: continue
+            if source=='oddsrelay' and r.get('source_region') not in (None,'ca','on'): continue
+            if source=='pingodds' and region!='Ontario-labelled': continue
+            mk={'handicap':'spreads','over_under':'totals'}.get(r.get('market'),r.get('market'))
+            if mk not in ('h2h','spreads','totals') or (markets is not None and mk not in markets): continue
+            start,updated=stamp(r.get('commence')),stamp(r.get('updated'))
+            if not updated or not start or not (timedelta(0)<=now-updated<=max_age): rejected+=1; continue
+            h,a=r.get('home'),r.get('away'); eid=r.get('event_id') or (f'{h}|{a}|{start.isoformat()}' if h and a else None)
+            g=add_event(source,eid,league,h,a,start,r.get('event_name',''))
+            if not g: rejected+=1; continue
+            o=convert_outcome(r,league,team(h,league),team(a,league),mk)
+            if not o: rejected+=1; continue
+            try: price=float(r['odds'])
+            except (ValueError,TypeError,KeyError): continue
+            if not math.isfinite(price) or price<=1: continue
+            g['rows'].append((Quote(str(eid),g['name'],league,mk,o[0],b,price,updated,o[1],start),o,region,source))
+    # A supplemental event can attach to a unique base fixture only. Ambiguous candidates stay separate.
+    valid=[g for g in groups.values() if not g['bad']]; by_sig=defaultdict(list)
+    for g in valid: by_sig[g['signature']].append(g)
+    pools=[]; matched=0
+    for same in by_sig.values():
+        bases=[g for g in same if g['key'][0]=='oddsapi']; extras=[g for g in same if g['key'][0]!='oddsapi']; used=set()
+        for b in bases:
+            attach=[]
+            for x in extras:
+                near=[z for z in bases if abs(z['start']-x['start'])<=timedelta(minutes=10)]
+                same_source=[z for z in extras if z['key'][0]==x['key'][0] and abs(z['start']-b['start'])<=timedelta(minutes=10)]
+                if len(near)==1 and near[0] is b and len(same_source)==1:
+                    attach.append(x);used.add(x['key']);matched+=1
+            if attach: pools.append([b]+attach)
+        pools.extend([x] for x in extras if x['key'] not in used)
+    results=[]; comparisons=0
+    for pool in pools:
+        anchor=pool[0]; league,(home,away)=anchor['signature']; event_id='research:'+str(anchor['key']); start=min(g['start'] for g in pool)
+        # Require a complete market at each source/book before combining. Keep sources separate until this step.
+        shapes=defaultdict(dict)
+        for g in pool:
+            for q,(o,p),region,source in g['rows']:
+                if q.updated.tzinfo is None or not timedelta(0)<=now-q.updated<=max_age: continue
+                if q.market=='spreads': line=p if o==home else -p if p is not None else None
+                elif q.market=='totals': line=p
+                else: line=None
+                if q.market!='h2h' and (line is None or not math.isfinite(line) or abs(line)%1!=0.5): continue
+                k=(source,q.book,q.market,line,region)
+                old=shapes[k].get(o)
+                if old is None or q.updated>old.updated: shapes[k][o]=q
+        options=defaultdict(list)
+        for (src,name,mk,line,region),outs in shapes.items():
+            expected={'Over','Under'} if mk=='totals' else {home,away,'Draw'} if mk=='h2h' and league.startswith('soccer') else {home,away}
+            if set(outs)!=expected: continue
+            options[(mk,line,book_id(name))].append((src,region,outs))
+        quotes=[]; metadata={}
+        for (mk,line,b), candidates in options.items():
+            # Prefer known Ontario data for a duplicate brand. Otherwise use freshest complete source.
+            src,region,outs=max(candidates,key=lambda x:(x[0]=='oddsapi',min(q.updated for q in x[2].values())))
+            for o,q in outs.items():
+                # Preserve readable names from the original feed; canonical outcomes are used internally.
+                nq=replace(q,event_id=event_id,event_name=anchor['name'],sport=league,book=b,outcome=o,commence=start)
+                quotes.append(nq);metadata[(b,mk,o,q.point)]=(src,region,q.book)
+        comparisons+=len(quotes)
+        for arb in find_arbs(quotes,100,min_roi,max_age,now):
+            legs=[]
+            for l in arb.legs:
+                src,region,name=metadata[(l.book,arb.market,l.outcome,l.point)]
+                legs.append(dict(outcome=l.outcome if l.outcome in ('Draw','Over','Under') else l.outcome.title(),book=name,odds=l.odds,point=l.point,updated=l.updated.isoformat(),provider=src,region=region))
+            if all(l['provider']=='oddsapi' for l in legs): continue
+            results.append(dict(event_id=arb.event_id,event_name=arb.event_name,sport=arb.sport,market=arb.market,point=arb.point,commence=start.isoformat(),roi_pct=arb.roi_pct,oldest_quote=arb.oldest_quote.isoformat(),legs=legs,scope='Canadian research — settlement and province not verified'))
+    return {'results':sorted(results,key=lambda x:-x['roi_pct']),'matched_events':matched,'candidate_prices':comparisons,'rejected_prices':rejected}

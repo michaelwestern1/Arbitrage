@@ -13,6 +13,8 @@ ODDS_BOOKS = ['BetMGM','BetRivers','Betano','PROLINE+','Sports Interaction','Poi
 PING_LEAGUES = {'icehockey_nhl':'NHL','basketball_nba':'NBA','americanfootball_nfl':'NFL','baseball_mlb':'MLB','basketball_ncaab':'College basketball','americanfootball_ncaaf':'College football','soccer_epl':'Premier League','soccer_usa_mls':'MLS','soccer_uefa_champs_league':'Champions League','soccer_spain_la_liga':'La Liga','soccer_germany_bundesliga':'Bundesliga','soccer_italy_serie_a':'Serie A','soccer_france_ligue_one':'Ligue 1','tennis_atp':'ATP','tennis_wta':'WTA'}
 RELAY_SPORTS = {'ice_hockey':'Ice hockey','basketball':'Basketball','american_football':'American football','soccer':'Soccer','baseball':'Baseball','tennis':'Tennis','cricket':'Cricket','rugby_union':'Rugby union','rugby_league':'Rugby league','aussie_rules':'Aussie rules','e_football':'E football'}
 
+RELAY_SPORTS.update({'ice_hockey_nhl':'NHL','basketball_nba':'NBA','american_football_nfl':'NFL','american_football_ncaa':'NCAAF','basketball_ncaab':'NCAAB','soccer_premier_league':'Premier League'})
+
 class CoverageError(RuntimeError): pass
 
 def numeric(v):
@@ -38,7 +40,9 @@ def parse_ping(data):
                     if o.get('suspended'): continue
                     side=o.get('name'); outcome={'home':home,'away':away,'draw':'Draw','over':'Over','under':'Under'}.get(side)
                     r=row(PING_BOOKS[key],away+' @ '+home,e['league'],m['key'],outcome,o.get('price_dec'),b.get('last_checked'),e.get('commence_time'),'Ontario-labelled' if key.endswith('_on') else 'Provider lists Ontario; verify',o.get('line'))
-                    if r: out.append(r)
+                    if r:
+                        r.update(event_id=e.get('id') or e.get('event_id'), home=home, away=away, competition=e.get('league'), book_key=key)
+                        out.append(r)
     return out
 
 def parse_relay(data):
@@ -50,8 +54,11 @@ def parse_relay(data):
             book=b.get('title') or b.get('name') or b.get('key')
             for m in b.get('markets',[]):
                 for o in m.get('outcomes',[]):
+                    if o.get('suspended') or e.get('in_play') or b.get('region') not in (None,'ca','on'): continue
                     r=row(book,e.get('event_name') or away+' @ '+home,e.get('sport_key',''),m['key'],o.get('name'),o.get('price'),b.get('last_read'),e.get('commence_time'),'Ontario-labelled' if 'ontario' in book.lower() else 'Canadian feed; province unverified',o.get('point'))
-                    if r: out.append(r)
+                    if r:
+                        r.update(event_id=e.get('id') or e.get('event_id'), home=home, away=away, competition=e.get('competition_key'), book_key=b.get('key'), source_region=b.get('region'), side=o.get('side'))
+                        out.append(r)
     return out
 
 class Coverage:

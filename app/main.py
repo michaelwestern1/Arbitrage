@@ -22,6 +22,7 @@ from .store import Store
 from .regions import classify_book
 from .coverage import Coverage, CoverageError
 from .directory import directory
+from .combined import combined_research
 from typing import Optional
 from pydantic import BaseModel, Field
 
@@ -274,7 +275,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         yield
         stop.set()
 
-    app = FastAPI(title="ArbCanada V12", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V13", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -423,6 +424,15 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
     @app.get('/api/coverage/combined')
     def coverage_combined():
         return {'batches': [{'provider':p, **snap} for (p, _, _), snap in list(coverage.batches.items())]}
+
+    @app.get('/api/research/comparison')
+    def research_comparison(books: Optional[str] = None, sports: Optional[str] = None,
+                            markets: Optional[str] = None, min_roi: float = Query(0, ge=0)):
+        base = scanners.get('oddsapi')
+        batches = [{'provider':p, **snap} for (p, _, _), snap in list(coverage.batches.items())]
+        return combined_research(list(base.quotes) if base else [], batches,
+                                 parse_books(books), parse_books(sports), parse_books(markets),
+                                 timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi)
 
     @app.get('/api/coverage/snapshot')
     def coverage_snapshot(provider: str):

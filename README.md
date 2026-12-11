@@ -1,4 +1,4 @@
-# ArbCanada V10
+# ArbCanada V13
 
 Ontario-first sports odds research dashboard. No bets are placed. Live data is supplied by third-party APIs; the results are conditional mathematical comparisons, not guaranteed profits or a guarantee of eligibility.
 
@@ -47,10 +47,18 @@ Run `python -m pytest -q`. Tests use mocked providers and check the engine, API 
 
 Set `PINGODDS_API_KEY` and/or `ODDSRELAY_KEY` in your private .env or Render environment. Existing keys remain unchanged. Open **More Canadian books** to view published coverage and manually sample one sport and market. The OddsRelay test quotes tokens first and fetches only the first page (up to 100 events); any additional pages are explicitly omitted. PingOdds uses one request per league test. Trial snapshots are in memory only. New feeds are displayed separately and do not enter V10's Ontario calculation engine. Advertised coverage is not a guarantee of active feeds, Ontario eligibility or market compatibility. Do not publish or commit keys. Live provider contracts and sport slugs still need verification with a real subscription.
 
-## V12: one Canadian dashboard
+## V12: one Canadian dashboard (historical)
 
 - The sportsbook directory is available before a paid scan. Select books, leagues, markets, date range, minimum ROI and odds format via one filter menu; preferences are stored in the browser.
 - **Scan selected** automatically uses The Odds API and configured supplemental sources (OddsRelay, PingOdds) represented by selected books. No manual provider switch. Existing keys remain valid. The estimate is confirmed once. OddsRelay calls are pre-quoted and individually capped; the browser tracks the total quoted token budget (default 1,500), not a guaranteed final invoice. Scan errors and partial coverage are reported. A single selected league can map to a broader sport on OddsRelay; its first-page results are not complete league coverage.
 - The **All odds** table includes Ontario-labelled and supplemental Canadian prices, with source, region and timestamps. A catalogue entry does not prove the provider returns live prices. Duplicate brand names are consolidated in the picker, not silently merged as identical price feeds.
 - **Opportunities** and **Market comparison** continue to use The Odds API's Ontario-labelled feeds only. Supplemental data is not used in arbitrage calculations pending event/outcome/settlement and province validation. Global OddsPapi remains configured server-side but is not in this Canadian dashboard. No additional credentials required for existing providers.
 - Supplemental batches are stored in memory and can disappear on restart. Raw data can be stale; only fresh Ontario prices are used in the existing calculation engine. The filters apply to display; a provider may return a wider selection than requested books. The scan is a browser-orchestrated sequence, so keep the page open during a scan.
+
+## V13: combined Canadian research results (current)
+
+The Opportunities view shows Ontario-labelled results separately from **Canadian research**. One scan still fetches the configured Canadian providers. The research engine can compare OddsRelay books within a fixture, or combine them with The Odds API when the exact mapped league, normalized pair of team names and start time (within ten minutes, uniquely matched) agree. PingOdds Ontario-labelled rows can also participate. A duplicate sportsbook brand is represented once per line; the Ontario-labelled source is preferred when present. Each source/book must supply the complete outcome set for the same market and line. Unknown leagues, ambiguous fixtures, stale/missing observation times, started events, unsupported outcomes and push-prone lines are omitted. No US or OddsPapi global quotes are admitted.
+
+Full-game moneyline, explicit team-named spreads and totals are compared when recognized. Home/Away labels without independently identifiable teams are intentionally skipped. The mapping covers common leagues, not the entire sports catalogue. Documented targeted OddsRelay league requests for NHL, NBA, NFL, NCAA basketball/football and EPL replace the overly broad sport requests for those selections; other leagues may still return broader first-page results. See https://oddsrelay.io/docs and https://oddsrelay.io/sports/nhl for provider schema and examples.
+
+Research results are conditional mathematical comparisons, not verified Ontario odds or confirmed matching settlement rules. Each leg shows its source and regional label. No claim of a real or guaranteed profit is made. Results are calculated from stored snapshots, not new requests; scanning costs remain capped and manual. The browser cannot establish actual prices or settlement compatibility. No API key changes are needed. Cross-provider matching is conservative and may miss valid comparisons. No live provider calls were made during testing.
