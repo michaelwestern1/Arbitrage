@@ -61,7 +61,7 @@ def test_nba_full_pipeline(market):
 def test_advanced_uses_same_resolution(comp):
     b=batch(competition=comp,market='player_points')
     r=analyze_relay([b],sports={NBA},now=NOW,base=base())
-    assert r['candidate_prices']==2 and r['coverage'][0]['sport']==NBA
+    assert r['candidate_prices']==0 and r['unverified_player_coverage'][0]['sport']==NBA and r['unverified_player_coverage'][0]['prices']==2
     if comp=='unknown': assert analyze_relay([b],sports={NBA},now=NOW)['candidate_prices']==0
 
 def test_advanced_wrong_competition():

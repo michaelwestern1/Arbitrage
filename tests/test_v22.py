@@ -9,7 +9,7 @@ from app.coverage import Coverage, parse_relay
 from app.relay_advanced import parse, analyze_relay
 from arbcanada.engine import Quote
 from test_v13 import NOW, START, relay, base
-from test_v16 import row, pair, NOW as ADV_NOW
+from test_v16 import row, pair, fake_roster, NOW as ADV_NOW
 
 @pytest.mark.parametrize('league,alias,canonical',[
  ('basketball_nba','LAL Lakers','los angeles lakers'),
@@ -100,7 +100,7 @@ def test_player_identity(subject,embedded,expected):
 
 def test_player_market_and_period_separation():
     a=pair('Neo.bet CA',1.9,1.9,key='player_points')+pair('FanDuel CA',1.9,1.9,key='player_assists')
-    d=analyze_relay([{'provider':'oddsrelay','summary':{'market':'all'},'rows':a}],now=ADV_NOW)
+    d=analyze_relay([{'provider':'oddsrelay','summary':{'market':'all'},'rows':a}],now=ADV_NOW,roster=fake_roster(ADV_NOW))
     assert len(d['comparisons'])==2 and all(len({l['book'] for l in v['legs']})==1 for v in d['comparisons'])
 
 

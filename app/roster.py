@@ -1,0 +1,52 @@
+"""Local dated roster references, never inferred from odds or automatically refreshed.
+A match establishes roster-reference consistency, not game participation or settlement.
+"""
+from collections import defaultdict
+from datetime import date, timedelta, timezone
+from pathlib import Path
+import json
+from urllib.parse import urlparse
+from .combined import norm, team
+
+DEFAULT_PATH = Path(__file__).resolve().parent.parent / 'data' / 'roster_reference.json'
+
+class Roster:
+    def __init__(self, records=(), error=None):
+        self.index=defaultdict(list); self.error=error
+        for r in records:
+            if not isinstance(r,dict) or any(not isinstance(r.get(k),str) or not r[k].strip() for k in ('league','name','team','observed_on','source','id')):
+                raise ValueError('Invalid roster record')
+            league=r['league']; name=norm(r['name']); club=team(r['team'],league)
+            observed=date.fromisoformat(r['observed_on']); source=r['source']; pid=str(r['id']).strip()
+            if not name or len(name.split())<2 or not club or not pid or urlparse(source).scheme!='https' or not urlparse(source).hostname:
+                raise ValueError('Invalid roster record')
+            aliases=r.get('aliases',[])
+            if not isinstance(aliases,list) or any(not isinstance(a,str) or len(norm(a).split())<2 for a in aliases):
+                raise ValueError('Invalid roster alias')
+            item=(name,club,observed,source,pid)
+            for alias in {name,*(norm(a) for a in aliases)}:
+                self.index[(league,alias)].append(item)
+
+    @classmethod
+    def load(cls,path=DEFAULT_PATH):
+        try:
+            payload=json.loads(Path(path).read_text())
+            if not isinstance(payload,dict) or payload.get('schema')!=1 or not isinstance(payload.get('players'),list):
+                raise ValueError('Invalid roster schema')
+            return cls(payload['players'])
+        except (OSError,ValueError,TypeError,KeyError,AttributeError):
+            return cls(error='Roster reference unavailable or invalid; player data held for review')
+
+    def lookup(self,league,name,now,start):
+        # A manually sourced snapshot is short-lived. No future-dated evidence,
+        # historical backfill, or reuse beyond the next UTC calendar day.
+        today=now.astimezone(timezone.utc).date(); event_day=start.astimezone(timezone.utc).date()
+        matches={r for r in self.index.get((league,norm(name)),[]) if r[2]<=today<=r[2]+timedelta(days=1) and r[2]<=event_day<=r[2]+timedelta(days=1)}
+        if not matches: return None,'No current independent roster reference'
+        identities={(r[0],r[1],r[4]) for r in matches}
+        if len(identities)!=1: return None,'Ambiguous independent roster identity'
+        return max(matches,key=lambda r:(r[2],r[3])),None
+
+    def canonical(self,league,name,now,start):
+        entry,_=self.lookup(league,name,now,start)
+        return entry[0] if entry else norm(name)

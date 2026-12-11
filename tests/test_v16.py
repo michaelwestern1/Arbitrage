@@ -2,12 +2,18 @@ from datetime import datetime,timedelta,timezone
 from app.coverage import Coverage, CoverageError, parse_relay
 from app.relay_advanced import analyze_relay
 import pytest
+from app.roster import Roster
+import json
 NOW=datetime.now(timezone.utc)
 
 def row(book,outcome,price,key='player_points',subject='Player One',point=23.5,**extra):
     return dict(book=book,event_id='game',event_name='Away Team @ Home Team',sport='basketball_nba',competition='basketball_nba',home='Home Team',away='Away Team',market=key,outcome=outcome,odds=price,point=point,subject=subject,updated=NOW.isoformat(),commence=(NOW+timedelta(hours=3)).isoformat(),source_region='ca',**extra)
 
+def fake_roster(now=NOW, league='basketball_nba', names=('Player One','Player Two'), club='Home Team'):
+    return Roster([dict(league=league,name=n,team=club,id=str(i),observed_on=now.date().isoformat(),source='https://example.invalid/synthetic-test') for i,n in enumerate(names)])
+
 def analyze(rows,**kwargs):
+    kwargs.setdefault('roster',fake_roster())
     return analyze_relay([dict(provider='oddsrelay',summary={'market':'all'},rows=rows)],now=NOW,**kwargs)
 
 def pair(book,a,b,**kw): return [row(book,'Over',a,**kw),row(book,'Under',b,**kw)]
@@ -75,6 +81,7 @@ def test_main_dashboard_includes_advanced_research_only(monkeypatch,tmp_path):
         h={'X-Arb-Request':'1'}
         assert t.post('/api/coverage/fetch?provider=oddsrelay&sport=basketball_nba&market=all&max_tokens=10',headers=h).status_code==200
         result=t.get('/api/research/comparison?markets=relay_all&sports=basketball_nba').json()
-        assert result['advanced_prices']==4 and len(result['results'])==1
+        assert result['advanced_prices']==0 and not result['results']
+        assert result['unverified_player_coverage'][0]['prices']==4
         assert not t.get('/api/arbs?provider=oddsapi').json()
         assert not t.get('/api/research/comparison?markets=h2h&sports=basketball_nba').json()['results']

@@ -20,7 +20,7 @@ def test_observed_nba_key(market):
 
 def test_observed_key_advanced():
     r=analyze_relay([batch(competition=KEY,market='player_points')],sports={NBA},now=NOW,base=base())
-    assert r['candidate_prices']==2 and r['coverage'][0]['sport']==NBA
+    assert r['candidate_prices']==0 and r['unverified_player_coverage'][0]['sport']==NBA and r['unverified_player_coverage'][0]['prices']==2
 
 @pytest.mark.parametrize('sport',ESPORTS)
 @pytest.mark.parametrize('comp',['basketball_ebasketball_4x5',KEY])

@@ -2,7 +2,7 @@ import pytest
 from app.coverage import Coverage, CoverageError
 from app.relay_markets import catalog_keys, raw_keys
 from app.relay_advanced import analyze_relay
-from test_v16 import pair, NOW
+from test_v16 import pair, NOW, fake_roster
 
 
 def test_catalog_and_narrow_keys():
@@ -42,6 +42,6 @@ def test_narrow_preview_matches_fetch_and_budget(monkeypatch):
 def test_narrow_comparison_rejects_unrequested_markets():
     rows=pair('Neo.bet CA',2.2,1.7)+pair('FanDuel CA',1.7,2.2)+pair('Neo.bet CA',2.2,1.7,key='player_assists')+pair('FanDuel CA',1.7,2.2,key='player_assists')
     batches=[dict(provider='oddsrelay',summary={'market':'raw:player_points'},rows=rows)]
-    r=analyze_relay(batches,now=NOW,market_keys={'player_points','player_assists'})
+    r=analyze_relay(batches,now=NOW,market_keys={'player_points','player_assists'},roster=fake_roster())
     assert r['candidate_prices']==4 and {a['market'] for a in r['results']}=={'player_points'}
     assert not analyze_relay(batches,now=NOW,market_keys={'player_assists'})['results']

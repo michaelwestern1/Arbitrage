@@ -6,6 +6,9 @@ from datetime import datetime, timedelta, timezone
 from arbcanada.engine import Quote, find_arbs
 from .regions import classify_book
 from .directory import book_id
+from .combined import team
+from .roster import Roster
+from collections import Counter
 
 # Only explicit complementary market shapes, not outrights, milestones or exchange lays.
 PERIOD = r'(?:q[1-4]|h[12]|p[1-3]|s[12]|1st_[1357]_innings)'
@@ -26,10 +29,13 @@ def stamp(value):
         return d if d.tzinfo else None
     except (ValueError,TypeError): return None
 
-def analyze(event, keys, selected=None, max_age=600, now=None):
+def analyze(event, keys, selected=None, max_age=600, now=None, roster=None):
     now=now or datetime.now(timezone.utc); start=stamp(event.get('commence_time'))
     home,away=event.get('home_team'),event.get('away_team'); teams={home,away}
     if not start or start<=now or not home or not away or home==away: return {'results':[], 'prices':0,'books':[], 'groups':0}
+    roster=roster if roster is not None else Roster()
+    roster_counts=Counter(); roster_evidence={}; league=event.get('sport_key','')
+    if roster.error: roster_counts[roster.error]=0
     pools=defaultdict(dict); names={}; event_name=f'{away} @ {home}'
     for bk in event.get('bookmakers',[]):
         name=bk.get('title',''); bid=book_id(name)
@@ -59,6 +65,15 @@ def analyze(event, keys, selected=None, max_age=600, now=None):
                                 subject=' '.join(str(o.get('description') or '').split())
                                 if not subject: continue
                                 if 'team_totals' in key and subject not in teams: continue
+                                if key.startswith(('player_','batter_','pitcher_')):
+                                    entry,reason=roster.lookup(league,subject,now,start)
+                                    if entry and entry[1] not in {team(t,league) for t in teams}: reason='Roster reference team not in fixture'
+                                    if reason:
+                                        roster_counts[reason]+=1
+                                        continue
+                                    roster_counts['Player prices matching dated roster reference']+=1
+                                    subject=entry[0]
+                                    roster_evidence[subject]=dict(name=entry[0],team=entry[1],observed_on=entry[2].isoformat(),source=entry[3])
                     elif kind in ('two','three'):
                         if side not in teams|{'Draw'}: continue
                         if kind=='two' and side=='Draw': invalid.add(('',None)); continue
@@ -81,7 +96,7 @@ def analyze(event, keys, selected=None, max_age=600, now=None):
         quotes=[q for qq in bybook.values() for q in qq]; books.update(bybook); prices+=len(quotes)
         from arbcanada.engine import market_views
         for v in market_views(quotes,timedelta(seconds=max_age),now):
-            comparisons.append({'event_name':event_name,'sport':event.get('sport_key'),'commence':start.isoformat(),'market':key,'subject':subject,'point':line,'implied_pct':round(v.implied*100,4),'legs':[{'outcome':q.outcome,'book':names[q.book],'odds':q.odds,'point':q.point,'updated':q.updated.isoformat()} for q in v.picks]})
+            comparisons.append({'event_name':event_name,'sport':event.get('sport_key'),'commence':start.isoformat(),'market':key,'subject':subject,'roster_reference':roster_evidence.get(subject),'point':line,'implied_pct':round(v.implied*100,4),'legs':[{'outcome':q.outcome,'book':names[q.book],'odds':q.odds,'point':q.point,'updated':q.updated.isoformat()} for q in v.picks]})
         for a in find_arbs(quotes,100,max_age=timedelta(seconds=max_age),now=now):
-            results.append({'event_name':event_name,'sport':event.get('sport_key'),'commence':start.isoformat(),'market':key,'subject':subject,'point':line,'roi_pct':a.roi_pct,'legs':[{'outcome':l.outcome,'book':names[l.book],'odds':l.odds,'point':l.point,'updated':l.updated.isoformat()} for l in a.legs], 'scope':'Conditional advanced market — verify settlement including ties, voids and player participation'})
-    return {'results':sorted(results,key=lambda x:-x['roi_pct']), 'comparisons':sorted(comparisons,key=lambda x:x['implied_pct'])[:200], 'prices':prices,'books':sorted(names[b] for b in books),'groups':len(pools)}
+            results.append({'event_name':event_name,'sport':event.get('sport_key'),'commence':start.isoformat(),'market':key,'subject':subject,'roster_reference':roster_evidence.get(subject),'point':line,'roi_pct':a.roi_pct,'legs':[{'outcome':l.outcome,'book':names[l.book],'odds':l.odds,'point':l.point,'updated':l.updated.isoformat()} for l in a.legs], 'scope':'Conditional advanced market — verify settlement including ties, voids and player participation'})
+    return {'results':sorted(results,key=lambda x:-x['roi_pct']), 'comparisons':sorted(comparisons,key=lambda x:x['implied_pct'])[:200], 'prices':prices,'books':sorted(names[b] for b in books),'groups':len(pools),'roster_diagnostics':dict(roster_counts)}

@@ -8,7 +8,8 @@ from arbcanada.engine import Quote, find_arbs, market_views
 from .combined import resolve_league, nba_fixture_index, team, norm, stamp, convert_outcome
 from .directory import book_id
 
-from .relay_markets import kind, raw_keys
+from .relay_markets import kind, raw_keys, compatible_player_stat
+from .roster import Roster
 
 # Explicit statistic suffixes. Do not reinterpret an unfamiliar unit as the
 # requested statistic; the market key remains part of every comparison group.
@@ -27,7 +28,7 @@ STAT_UNITS = {
     'player_hits': {'hits'}, 'player_total_bases': {'bases','total bases'},
 }
 
-def parse_detail(r, league, home, away, k):
+def parse_detail(r, league, home, away, k, canonical=None):
     raw=str(r.get('outcome') or '').strip().replace('−','-'); point=r.get('point'); subj=r.get('subject'); subject=''
     if isinstance(point,str): point=point.strip().replace('−','-')
     if isinstance(point,bool): return None,'Invalid numeric line'
@@ -47,8 +48,9 @@ def parse_detail(r, league, home, away, k):
         if not m: return None,'Unrecognized over/under format'
         embedded,side,line,unit=m.groups(); side=side.title()
         if subj is not None and not isinstance(subj,str): return None,'Invalid structured subject'
-        if subj and embedded and norm(subj)!=norm(embedded): return None,'Conflicting subject names'
-        subject=norm(subj or embedded)
+        name_key=canonical if k=='subject' and canonical is not None else norm
+        if subj and embedded and name_key(subj)!=name_key(embedded): return None,'Conflicting subject names'
+        subject=name_key(subj or embedded)
         if not subject or subject in ('home','away','over','under'): return None,'Missing named subject'
         if k=='team':
             subject=team(subject,league)
@@ -59,7 +61,7 @@ def parse_detail(r, league, home, away, k):
         else:
             if len(subject.split())<2: return None,'Incomplete player name'
             player_name=r.get('player_name')
-            if player_name is not None and (not isinstance(player_name,str) or norm(player_name)!=subject): return None,'Conflicting player name metadata'
+            if player_name is not None and (not isinstance(player_name,str) or name_key(player_name)!=subject): return None,'Conflicting player name metadata'
             player_team=r.get('player_team')
             if player_team is not None and (not isinstance(player_team,str) or team(player_team,league) not in (home,away)): return None,'Player team not in fixture'
             allowed=STAT_UNITS.get(r.get('market'),set())
@@ -74,9 +76,13 @@ def parse_detail(r, league, home, away, k):
 def parse(r, league, home, away, k):
     return parse_detail(r,league,home,away,k)[0]
 
-def analyze_relay(batches,selected=None,sports=None,max_age=timedelta(minutes=10),now=None,min_roi=0,market_keys=None,base=()):
+def analyze_relay(batches,selected=None,sports=None,max_age=timedelta(minutes=10),now=None,min_roi=0,market_keys=None,base=(),roster=None):
     now=now or datetime.now(timezone.utc); groups=defaultdict(list); rejects=Counter(); events={}; conflicts=set(); nba_fixtures=nba_fixture_index(base,now)
     counts=Counter(); samples=defaultdict(list); identity_counts=Counter()
+    roster=roster if roster is not None else Roster()
+    roster_counts=Counter(); roster_samples=[]; held=defaultdict(lambda:{'events':set(),'books':set(),'prices':0})
+    roster_evidence={}
+    if roster.error: roster_counts[roster.error]=0
     subject_ids=defaultdict(set); id_subjects=defaultdict(set); subject_teams=defaultdict(set)
     def reject(r, reason):
         rejects[reason]+=1
@@ -95,6 +101,7 @@ def analyze_relay(batches,selected=None,sports=None,max_age=timedelta(minutes=10
             if not k: reject(r,'Unsupported advanced market key'); continue
             league,_=resolve_league(r,'oddsrelay',nba_fixtures); b=r.get('book',''); bid=book_id(b)
             if not league or (sports is not None and league not in sports) or (selected is not None and bid not in selected): continue
+            if k=='subject' and not compatible_player_stat(league,key): reject(r,'Player statistic not classified for league'); continue
             if not bid or bid in {'playalberta','playnow','miseojeu','stx','stxca'} or r.get('source_region') not in (None,'ca','on'): continue
             start,updated=stamp(r.get('commence')),stamp(r.get('updated'))
             eid=r.get('event_id'); home,away=team(r.get('home'),league),team(r.get('away'),league)
@@ -103,7 +110,7 @@ def analyze_relay(batches,selected=None,sports=None,max_age=timedelta(minutes=10
             ident=(league,str(eid)); sig=(home,away,start)
             if ident in events and events[ident]!=sig: conflicts.add(ident)
             events[ident]=sig
-            o,reason=parse_detail(r,league,home,away,k)
+            o,reason=parse_detail(r,league,home,away,k,canonical=lambda name: roster.canonical(league,name,now,start))
             if not o: reject(r,reason); continue
             side,p,subject=o
             if k=='subject':
@@ -135,6 +142,22 @@ def analyze_relay(batches,selected=None,sports=None,max_age=timedelta(minutes=10
         if ident in conflicts or (ident,subject) in ambiguous:
             for _,_,_,r in rows: reject(r,'Conflicting advanced fixture identity' if ident in conflicts else 'Conflicting player identity metadata')
             continue
+        if kind(key)=='subject':
+            home,away,start=events[ident]
+            entry,reason=roster.lookup(ident[0],subject,now,start)
+            if entry and entry[1] not in (home,away): reason='Roster reference team not in fixture'
+            if entry and any(r.get('player_team') is not None and team(r['player_team'],ident[0])!=entry[1] for _,_,_,r in rows): reason='Provider team conflicts with roster reference'
+            if reason:
+                roster_counts[reason]+=len(rows)
+                for q,b,_,r in rows:
+                    if len(roster_samples)<50:
+                        roster_samples.append(dict(league=ident[0],market=key,event=str(r.get('event_name',''))[:200],subject=subject,reason=reason,reference_team=entry[1] if entry else ''))
+                    if reason=='No current independent roster reference':
+                        c=held[(ident[0],key)]; c['events'].add(ident); c['books'].add(q.book); c['prices']+=1
+                    else: reject(r,reason)
+                continue
+            roster_counts['Player prices matching dated roster reference']+=len(rows)
+            roster_evidence[(ident,subject)]=dict(name=entry[0],team=entry[1],observed_on=entry[2].isoformat(),source=entry[3])
         bybook=defaultdict(dict); names={}; duplicate=set(); shape=rows[0][2]
         for q,b,_,_ in rows:
             old=bybook[q.book].get(q.outcome)
@@ -145,9 +168,9 @@ def analyze_relay(batches,selected=None,sports=None,max_age=timedelta(minutes=10
         prices+=len(quotes); usable.update(q.book for q in quotes)
         c=cov[(ident[0],key)]; c['events'].add(ident); c['books'].update(q.book for q in quotes); c['prices']+=len(quotes)
         def leg(q): return dict(outcome=q.outcome,book=names[q.book],odds=q.odds,point=q.point,updated=q.updated.isoformat(),provider='oddsrelay',region='Canadian feed; province unverified')
-        def common(q): return dict(event_id='relay-advanced:'+q.event_id,event_name=q.event_name,sport=q.sport,commence=q.commence.isoformat(),market=key,subject=subject,point=line,scope='Canadian research — settlement and province not verified')
+        def common(q): return dict(event_id='relay-advanced:'+q.event_id,event_name=q.event_name,sport=q.sport,commence=q.commence.isoformat(),market=key,subject=subject,point=line,scope='Canadian research — settlement and province not verified',roster_reference=roster_evidence.get((ident,subject)))
         for v in market_views(quotes,max_age,now):
             comparisons.append({**common(v.picks[0]),'implied_pct':round(v.implied*100,4),'legs':[leg(q) for q in v.picks]})
         for a in find_arbs(quotes,100,min_roi,max_age,now):
             results.append({**common(quotes[0]),'roi_pct':a.roi_pct,'oldest_quote':a.oldest_quote.isoformat(),'legs':[leg(q) for q in a.legs]})
-    return dict(results=results,comparisons=comparisons,usable_books=sorted(usable),candidate_prices=prices,rejection_reasons=dict(rejects),advanced_rejections_by_market=[dict(market=m,book=b,reason=r,count=n) for (m,b,r),n in counts.most_common(200)],advanced_rejection_samples=[x for rows in samples.values() for x in rows],advanced_identity_diagnostics=dict(identity_counts),coverage=[dict(sport=s,market=m,events=len(c['events']),books=len(c['books']),prices=c['prices']) for (s,m),c in sorted(cov.items())])
+    return dict(results=results,comparisons=comparisons,usable_books=sorted(usable),candidate_prices=prices,rejection_reasons=dict(rejects),advanced_rejections_by_market=[dict(market=m,book=b,reason=r,count=n) for (m,b,r),n in counts.most_common(200)],advanced_rejection_samples=[x for rows in samples.values() for x in rows],advanced_identity_diagnostics=dict(identity_counts),roster_diagnostics=dict(roster_counts),roster_samples=roster_samples,unverified_player_coverage=[dict(sport=s,market=m,events=len(c['events']),books=len(c['books']),prices=c['prices']) for (s,m),c in sorted(held.items())],coverage=[dict(sport=s,market=m,events=len(c['events']),books=len(c['books']),prices=c['prices']) for (s,m),c in sorted(cov.items())])

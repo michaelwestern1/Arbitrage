@@ -4,6 +4,8 @@ from app.config import Config
 from app.sources import LiveSource
 from app.main import create_app
 from fastapi.testclient import TestClient
+from test_v16 import fake_roster
+from app.roster import Roster
 
 NOW=datetime.now(timezone.utc)
 KEY='player_pass_completions'
@@ -15,8 +17,8 @@ A='BetMGM (CA - ON)'; B='BetRivers (CA - ON)'
 
 def test_player_props_same_player_line_and_stat():
     data=event((A,[market(KEY,'Player One',2.2,1.7)]),(B,[market(KEY,'Player One',1.7,2.2)]))
-    r=analyze(data,{KEY},now=NOW)
-    assert len(r['results'])==1 and r['results'][0]['subject']=='Player One'
+    r=analyze(data,{KEY},now=NOW,roster=fake_roster(NOW,'americanfootball_nfl',club='Home'))
+    assert len(r['results'])==1 and r['results'][0]['subject']=='player one'
     assert r['prices']==4 and r['results'][0]['roi_pct']>0
 
 def test_props_never_cross_players_lines_market_keys():
@@ -63,7 +65,8 @@ def test_catalog_and_quota(tmp_path):
         assert t.post('/api/advanced/markets?'+p,auth=auth,headers=headers).json()['markets']==[{'key':KEY,'books':2}]
         assert t.post('/api/advanced/scan?'+p+'&markets='+KEY+'%7Cplayer_pass_attempts',auth=auth,headers=headers).status_code==400
         assert not calls
-        assert t.post('/api/advanced/scan?'+p+'&markets='+KEY,auth=auth,headers=headers).json()['results']
+        out=t.post('/api/advanced/scan?'+p+'&markets='+KEY,auth=auth,headers=headers).json()
+        assert not out['results'] and out['roster_diagnostics']['No current independent roster reference']==4
         assert len(calls)==1
         assert t.post('/api/advanced/scan?'+p+'&markets=outrights',auth=auth,headers=headers).status_code==400
         assert t.post('/api/advanced/scan?'+p+'&markets='+KEY,auth=auth).status_code==403

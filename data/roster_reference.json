@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "players": [
+    {
+      "league": "basketball_nba",
+      "id": "nba:1631170",
+      "name": "Jaime Jaquez Jr.",
+      "aliases": ["Jaime Jaquez"],
+      "team": "Milwaukee Bucks",
+      "observed_on": "2026-12-11",
+      "source": "https://www.nba.com/player/1631170/bio"
+    }
+  ]
+}

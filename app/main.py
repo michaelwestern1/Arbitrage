@@ -25,6 +25,8 @@ from .directory import directory
 from .combined import combined_research
 from .advanced import analyze, market_kind, stamp
 from .relay_advanced import analyze_relay
+from .roster import Roster, DEFAULT_PATH
+import os
 from .relay_markets import kind
 import re
 from typing import Optional
@@ -440,7 +442,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
                                  timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi)
         narrow={m[6:] for m in (chosen_markets or set()) if m.startswith('relay:') and kind(m[6:])}
         if chosen_markets and ('relay_all' in chosen_markets or narrow):
-            extra = analyze_relay(batches, selected, leagues, timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi, market_keys=None if 'relay_all' in chosen_markets else narrow, base=list(base.quotes) if base else [])
+            extra = analyze_relay(batches, selected, leagues, timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi, market_keys=None if 'relay_all' in chosen_markets else narrow, base=list(base.quotes) if base else [], roster=Roster.load(os.environ.get('ARB_ROSTER_PATH') or DEFAULT_PATH))
             result['results'] = sorted(result['results']+extra['results'], key=lambda x:-x['roi_pct'])
             result['comparisons'] = sorted(result['comparisons']+extra['comparisons'], key=lambda x:x['implied_pct'])[:200]
             result['candidate_prices'] += extra['candidate_prices']
@@ -449,7 +451,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             result['rejection_reasons'].update(extra['rejection_reasons'])
             result['rejected_prices'] += sum(extra['rejection_reasons'].values())
             result['advanced_prices'] = extra['candidate_prices']
-            for field in ('advanced_rejections_by_market','advanced_rejection_samples','advanced_identity_diagnostics'):
+            for field in ('advanced_rejections_by_market','advanced_rejection_samples','advanced_identity_diagnostics','roster_diagnostics','roster_samples','unverified_player_coverage'):
                 result[field] = extra[field]
         return result
 
@@ -506,7 +508,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             c=sc.source.client; c.sports()
             if c.remaining is None or c.remaining-len(keys)<sc.cfg.credit_reserve: raise HTTPException(400, 'Credit reserve would be exceeded')
             data=c.event_odds(sport,event_id,sorted(keys))
-            result=analyze(data,keys,parse_books(books),sc.cfg.max_age_seconds)
+            result=analyze(data,keys,parse_books(books),sc.cfg.max_age_seconds, roster=Roster.load(os.environ.get('ARB_ROSTER_PATH') or DEFAULT_PATH))
             return {**result,'remaining':c.remaining,'fetched_at':datetime.now(timezone.utc).isoformat()}
         except HTTPException: raise
         except Exception: raise HTTPException(502, 'Advanced odds request failed') from None

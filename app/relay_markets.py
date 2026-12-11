@@ -37,3 +37,14 @@ def catalog_keys(payload):
         k=x if isinstance(x,str) else x.get('key') if isinstance(x,dict) else None
         if isinstance(k,str) and kind(k): keys.add(k)
     return sorted(keys)
+
+# Explicit league/statistic compatibility; no cross-stat equivalence.
+PLAYER_STATS_BY_LEAGUE = {
+    'basketball_nba': {'player_points','player_rebounds','player_assists','player_threes','player_steals','player_blocks'},
+    'icehockey_nhl': {'player_points','player_assists','player_shots_on_goal','player_goals','player_saves'},
+    'americanfootball_nfl': {'player_passing_yards','player_rushing_yards','player_receiving_yards','player_receptions','player_passing_completions','player_pass_completions'},
+    'baseball_mlb': {'player_strikeouts','player_hits','player_total_bases'},
+}
+
+def compatible_player_stat(league,key):
+    return key in PLAYER_STATS_BY_LEAGUE.get(league,set())
