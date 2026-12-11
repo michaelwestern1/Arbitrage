@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: arbcanada
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: ARB_MODE
+        value: live
+      - key: ARB_REQUIRE_AUTH
+        value: '1'
+      - key: ARB_AUTO_SCAN
+        value: '0'
+      - key: ARB_AUTH_USER
+        value: admin
+      - key: ARB_AUTH_PASSWORD
+        sync: false
+      - key: ODDS_API_KEY
+        sync: false
+      - key: ODDSPAPI_API_KEY
+        sync: false

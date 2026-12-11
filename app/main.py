@@ -1,0 +1,340 @@
+"""FastAPI backend. Run:  python -m uvicorn app.main:app --reload   (demo mode unless .env says live)."""
+from __future__ import annotations
+
+import base64
+import binascii
+import secrets
+import json
+import threading
+from contextlib import asynccontextmanager
+from dataclasses import asdict, replace
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from fastapi import FastAPI, Query, HTTPException, Request
+from fastapi.responses import FileResponse, PlainTextResponse
+
+from arbcanada.engine import Arb, MarketView, Quote, find_arbs, market_views
+
+from .config import Config
+from .sources import CreditsLow, DemoSource, LiveSource, PapiSource
+from .store import Store
+from .regions import classify_book
+from typing import Optional
+
+
+def _iso(d):
+    return d.isoformat() if d else None
+
+
+def arb_to_dict(a: Arb) -> dict:
+    d = asdict(a)
+    d["oldest_quote"], d["commence"] = _iso(a.oldest_quote), _iso(a.commence)
+    for l in d["legs"]:
+        l["updated"] = l["updated"].isoformat()
+    return d
+
+
+def view_to_dict(v: MarketView) -> dict:
+    p0 = v.picks[0]
+    return {"event_name": p0.event_name, "sport": p0.sport, "market": p0.market, "commence": _iso(p0.commence),
+            "point": abs(p0.point or 0) if p0.market == "spreads" else p0.point,
+            "implied_pct": round(v.implied * 100, 2), "edge_pct": round(v.edge_pct, 2),
+            "legs": [{"outcome": p.outcome, "point": p.point, "book": p.book, "odds": p.odds, "updated": _iso(p.updated)} for p in v.picks]}
+
+
+def quote_to_json(q: Quote) -> dict:
+    return {**asdict(q), "updated": q.updated.isoformat(), "commence": _iso(q.commence)}
+
+
+def quote_from_json(r: dict) -> Quote:
+    return Quote(**{**r, "updated": datetime.fromisoformat(r["updated"]),
+                    "commence": datetime.fromisoformat(r["commence"]) if r.get("commence") else None})
+
+
+class Scanner:
+    def __init__(self, cfg: Config, source=None, store: Store | None = None):
+        self.cfg = cfg
+        self.source = source or (DemoSource() if cfg.mode == "demo" else (PapiSource(cfg) if cfg.provider == "oddspapi" else LiveSource(cfg)))
+        self.store = store or Store(cfg.db_path)
+        self.quotes: list[Quote] = []
+        self.views: list[MarketView] = []
+        self.seen: set = set()
+        self.lock = threading.Lock()
+        self.last_scan: str | None = None
+        self.fetched_at: datetime | None = None
+        self.cache = Path(cfg.db_path + (".oddspapi" if cfg.provider == "oddspapi" else "") + ".cache.json")
+        self.error: str | None = None
+        self.scans = 0
+        self.quota_at = None
+
+    @property
+    def max_age(self) -> timedelta:
+        return timedelta(seconds=self.cfg.max_age_seconds)
+
+    # ---- lifecycle
+    def startup(self):
+        """Live mode: reuse a recent cached fetch so server restarts don't burn API credits."""
+        if self.cfg.mode == "live" and self._load_cache():
+            self._refresh_views()
+            return
+        self.scan_once()
+
+    def _save_cache(self):
+        self.cache.write_text(json.dumps({"fetched_at": self.last_scan, "provider": self.cfg.provider, "config": self._cache_config(),
+                                          "quotes": [quote_to_json(q) for q in self.quotes], "quota": self._quota_snapshot()}))
+
+    def _cache_config(self):
+        return [self.cfg.provider, self.cfg.sports, self.cfg.markets, self.cfg.regions, self.cfg.bookmakers, self.cfg.papi_books, self.cfg.papi_max_fixtures]
+
+    def _load_cache(self) -> bool:
+        try:
+            d = json.loads(self.cache.read_text())
+            if d.get("config") != self._cache_config():
+                return False
+            fetched = datetime.fromisoformat(d["fetched_at"])
+            if (datetime.now(timezone.utc) - fetched).total_seconds() >= self.cfg.poll_seconds:
+                return False
+            self.quotes = [quote_from_json(r) for r in d["quotes"]]
+            self.fetched_at, self.last_scan = fetched, d["fetched_at"]
+            quota = d.get("quota", {})
+            if hasattr(self.source, "client") and quota:
+                c = self.source.client
+                c.remaining, c.used = quota.get("remaining"), quota.get("used")
+                if hasattr(c, "limit"):
+                    c.limit = quota.get("limit")
+                self.quota_at = quota.get("at")
+            return True
+        except Exception:
+            return False
+
+    def _refresh_views(self):
+        self.views = market_views(self.quotes, self.max_age)
+
+    def _quota_snapshot(self):
+        c = getattr(self.source, "client", None)
+        if c is None:
+            return {}
+        return {"remaining": c.remaining, "used": c.used, "limit": getattr(c, "limit", 500), "at": self.quota_at}
+
+    def scan_once(self):
+        if not self.lock.acquire(blocking=False):
+            return
+        try:
+            try:
+                quotes = self.source.fetch()
+                self.quota_at = datetime.now(timezone.utc).isoformat()
+                self.error = None
+            except CreditsLow as e:
+                self.error = "Paused to protect API credits: reserve would be exceeded."
+                self.quota_at = datetime.now(timezone.utc).isoformat()
+                return
+            except Exception as e:  # network / API errors must not kill the scheduler
+                self.error = f"Fetch failed ({type(e).__name__}). Check credentials, quota and network."
+                return
+            self.quotes, self.scans = quotes, self.scans + 1
+            self.fetched_at = datetime.now(timezone.utc)
+            self.last_scan = self.fetched_at.isoformat()
+            if self.cfg.mode == "live":
+                self._save_cache()
+            self._refresh_views()
+            current = set()
+            for a in self.arbs(100.0, 0.0):
+                sig = (a.event_id, a.market, a.point, tuple((l.book, l.odds) for l in a.legs))
+                current.add(sig)
+                if sig not in self.seen:  # log each distinct opportunity once
+                    self.store.add(self.last_scan, arb_to_dict(a))
+            self.seen = current
+        finally:
+            self.lock.release()
+
+    # ---- queries
+    def _only(self, books: set[str] | None) -> list[Quote]:
+        return self.quotes if books is None else [q for q in self.quotes if q.book in books]
+
+    def closest(self, limit: int, books: set[str] | None = None) -> list[MarketView]:
+        views = market_views(self._only(books), self.max_age)
+        return views[:limit]
+
+    def arbs(self, stake: float, min_roi: float | None = None, books: set[str] | None = None) -> list[Arb]:
+        return find_arbs(self._only(books), stake, self.cfg.min_roi if min_roi is None else min_roi,
+                         self.max_age)
+
+    def odds_table(self, books: set[str] | None = None) -> list[dict]:
+        """Every fetched price, grouped per event/market: one row per bookmaker."""
+        ev: dict[tuple, dict] = {}
+        for q in self._only(books):
+            e = ev.setdefault((q.event_id, q.market), {
+                "event_name": q.event_name, "sport": q.sport, "market": q.market,
+                "commence": _iso(q.commence), "rows": {}})
+            label = q.outcome + (f" {q.point:+g}" if q.point is not None else "")
+            e["rows"].setdefault(q.book, {})[label] = {"odds": q.odds, "updated": q.updated.isoformat()}
+        out = []
+        now = datetime.now(timezone.utc)
+        for e in ev.values():
+            cols = sorted({l for r in e["rows"].values() for l in r})
+            fresh = {c: [b for b in e["rows"] if c in e["rows"][b] and
+                     timedelta(0) <= now - datetime.fromisoformat(e["rows"][b][c]["updated"]) <= self.max_age] for c in cols}
+            best = {c: max(fresh[c], key=lambda b: e["rows"][b][c]["odds"]) for c in cols if fresh[c]}
+            started = bool(e["commence"] and datetime.fromisoformat(e["commence"]) <= datetime.now(timezone.utc))
+            out.append({**{k: e[k] for k in ("event_name", "sport", "market", "commence")}, "started": started,
+                        "columns": cols, "best": {} if started else best,
+                        "rows": [{"book": b, "odds": {c: r[c]["odds"] for c in r}, "updated": {c: r[c]["updated"] for c in r}, "stale": {c: b not in fresh[c] or started for c in r}} for b, r in sorted(e["rows"].items())]})
+        return sorted(out, key=lambda x: (x["commence"] or "", x["event_name"]))
+
+    def status(self) -> dict:
+        events = {(q.event_id) for q in self.quotes}
+        started = {q.event_id for q in self.quotes if q.commence and q.commence <= datetime.now(timezone.utc)}
+        self._refresh_views()
+        s = {"provider": self.cfg.provider, "quota_limit": None, "mode": self.cfg.mode, "last_scan": self.last_scan, "scans": self.scans, "error": self.error,
+             "poll_seconds": self.cfg.poll_seconds, "auto_scan": self.cfg.auto_scan, "max_age_seconds": self.cfg.max_age_seconds, "credit_reserve": self.cfg.credit_reserve, "configured_sports": self.cfg.sports, "configured_markets": self.cfg.markets,
+             "books": len({q.book for q in self.quotes}), "book_names": sorted({q.book for q in self.quotes}),
+             "book_regions": [classify_book(b, self.cfg.provider) for b in sorted({q.book for q in self.quotes})],
+             "events": len(events), "started_skipped": len(started), "quotes": len(self.quotes),
+             "markets_checked": len(self.views),
+             "closest_implied_pct": round(self.views[0].implied * 100, 2) if self.views else None,
+             "credits_remaining": None, "credits_used": None, "est_credits_per_month": None, "quota_checked_at": self.quota_at, "busy": self.lock.locked()}
+        if isinstance(self.source, (LiveSource, PapiSource)):
+            c = self.source.client
+            s["credits_remaining"], s["credits_used"] = c.remaining, c.used
+            s["quota_limit"] = getattr(c, "limit", 500)
+            s["est_credits_per_month"] = int(self.source.credits_per_scan() * 30 * 86400 / max(self.cfg.poll_seconds, 1))
+        return s
+
+
+def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool = True,
+               provider_sources=None) -> FastAPI:
+    cfg = cfg or Config()
+    scanners = {}
+    if cfg.mode == "demo" or source is not None:
+        scanners[cfg.provider] = Scanner(cfg, source)
+    else:
+        # A configured key enables its provider. Never join quotes across providers.
+        for name, key, seconds in (("oddsapi", cfg.api_key, cfg.oddsapi_poll_seconds),
+                                   ("oddspapi", cfg.papi_key, cfg.papi_poll_seconds)):
+            if not key or key.startswith("paste_"):
+                continue
+            pc = replace(cfg, provider=name, poll_seconds=seconds,
+                         db_path=cfg.db_path + "." + name + ".db")
+            if name == "oddspapi":
+                pc.sports, pc.markets = ["icehockey_nhl"], "h2h"
+            scanners[name] = Scanner(pc, (provider_sources or {}).get(name))
+    if not scanners:
+        raise SystemExit("Live mode needs at least one valid API key in .env")
+    default = "oddsapi" if "oddsapi" in scanners else next(iter(scanners))
+    scanner = scanners[default]
+    stop = threading.Event()
+    workers = []
+
+    def loop(sc):
+        sc.startup()
+        while not stop.wait(sc.cfg.poll_seconds):
+            sc.scan_once()
+
+    @asynccontextmanager
+    async def lifespan(_):
+        stop.clear()
+        if not cfg.auto_scan and cfg.mode == "live":
+            for sc in scanners.values():
+                sc._load_cache()
+        elif start_scheduler:
+            for sc in scanners.values():
+                worker = threading.Thread(target=loop, args=(sc,), daemon=True)
+                workers.append(worker)
+                worker.start()
+        else:
+            for sc in scanners.values():
+                sc.startup()
+        yield
+        stop.set()
+
+    app = FastAPI(title="ArbCanada V9", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.middleware("http")
+    async def protect(request: Request, call_next):
+        if request.url.path == "/healthz" and request.method == "GET":
+            return PlainTextResponse("ok")
+        if cfg.auth_password:
+            header = request.headers.get("authorization", "")
+            valid = False
+            try:
+                scheme, payload = header.split(" ", 1)
+                user, password = base64.b64decode(payload, validate=True).decode("utf-8").split(":", 1)
+                valid = (scheme.lower() == "basic" and
+                         secrets.compare_digest(user.encode(), cfg.auth_user.encode()) and
+                         secrets.compare_digest(password.encode(), cfg.auth_password.encode()))
+            except (ValueError, UnicodeError, binascii.Error):
+                pass
+            if not valid:
+                return PlainTextResponse("Authentication required", 401, headers={"WWW-Authenticate": 'Basic realm="ArbCanada", charset="UTF-8"', "Cache-Control": "no-store"})
+            if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("X-Arb-Request") != "1":
+                return PlainTextResponse("Missing same-origin request header", 403)
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    @app.get("/healthz")
+    def health():
+        return PlainTextResponse("ok")
+
+    app.state.scanner = scanner
+    app.state.scanners = scanners
+
+    def pick(provider):
+        name = provider or default
+        if name not in scanners:
+            raise HTTPException(404, "Provider not configured")
+        return scanners[name]
+
+    def parse_books(books):
+        return None if books is None else {b for b in books.split("|") if b}
+
+    @app.get("/api/settings")
+    def settings():
+        return {"protected": bool(cfg.auth_password), "auto_scan": cfg.auto_scan,
+                "max_age_seconds": cfg.max_age_seconds, "credit_reserve": cfg.credit_reserve,
+                "providers": [{"name": sc.cfg.provider, "poll_seconds": sc.cfg.poll_seconds,
+                               "sports": sc.cfg.sports, "markets": sc.cfg.markets} for sc in scanners.values()]}
+
+    @app.get("/api/providers")
+    def providers():
+        return {"default": default, "providers": [sc.status() for sc in scanners.values()]}
+
+    @app.get("/api/arbs")
+    def arbs(stake: float = Query(100, gt=0, le=1_000_000), min_roi: float = Query(0.0, ge=0),
+             books: Optional[str] = None, provider: Optional[str] = None):
+        return [arb_to_dict(a) for a in pick(provider).arbs(stake, min_roi, parse_books(books))]
+
+    @app.get("/api/closest")
+    def closest(limit: int = Query(25, ge=1, le=200), books: Optional[str] = None, provider: Optional[str] = None):
+        return [view_to_dict(v) for v in pick(provider).closest(limit, parse_books(books))]
+
+    @app.get("/api/odds")
+    def odds(books: Optional[str] = None, provider: Optional[str] = None):
+        return pick(provider).odds_table(parse_books(books))
+
+    @app.get("/api/status")
+    def status(provider: Optional[str] = None):
+        return pick(provider).status()
+
+    @app.post("/api/scan")
+    def scan(provider: Optional[str] = None):
+        sc = pick(provider)
+        sc.scan_once()
+        return sc.status()
+
+    @app.get("/api/history")
+    def history(limit: int = Query(50, ge=1, le=500), provider: Optional[str] = None):
+        return pick(provider).store.recent(limit)
+
+    @app.get("/")
+    def index():
+        return FileResponse(Path(__file__).parent.parent / "static" / "index.html")
+
+    return app
+
+
+app = create_app()
