@@ -23,6 +23,8 @@ from .regions import classify_book
 from .coverage import Coverage, CoverageError
 from .directory import directory
 from .combined import combined_research
+from .advanced import analyze, market_kind, stamp
+import re
 from typing import Optional
 from pydantic import BaseModel, Field
 
@@ -433,6 +435,66 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         return combined_research(list(base.quotes) if base else [], batches,
                                  parse_books(books), parse_books(sports), parse_books(markets),
                                  timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi)
+
+    # Advanced requests are explicit, scoped to one event and guarded by confirmed quota.
+    def advanced_source(sport, event_id=None):
+        sc = pick('oddsapi')
+        if not isinstance(sc.source, LiveSource):
+            raise HTTPException(400, 'Live Ontario provider required')
+        if not re.fullmatch(r'[a-z0-9_]{1,80}', sport) or (event_id is not None and not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}', event_id)):
+            raise HTTPException(400, 'Invalid sport or event')
+        return sc
+
+    @app.get('/api/advanced/events')
+    def advanced_events(sport: str):
+        sc = advanced_source(sport)
+        if not sc.lock.acquire(False): raise HTTPException(409, 'Scan in progress')
+        try:
+            active = {x['key'] for x in sc.source.client.sports() if x.get('active') and not x.get('has_outrights')}
+            if sport not in active: raise HTTPException(400, 'Choose an active league')
+            events = sc.source.client.events(sport)
+            now = datetime.now(timezone.utc)
+            return {'events': [dict(id=e['id'], event_name=e['away_team']+' @ '+e['home_team'], commence=e['commence_time']) for e in events if stamp(e.get('commence_time')) and stamp(e['commence_time'])>now], 'remaining':sc.source.remaining}
+        except HTTPException: raise
+        except Exception: raise HTTPException(502, 'Event catalogue unavailable') from None
+        finally: sc.lock.release()
+
+    @app.post('/api/advanced/markets')
+    def advanced_markets(sport: str, event_id: str):
+        sc = advanced_source(sport,event_id)
+        if not sc.lock.acquire(False): raise HTTPException(409, 'Scan in progress')
+        try:
+            c=sc.source.client; c.sports()
+            if c.remaining is None or c.remaining-1 < sc.cfg.credit_reserve: raise HTTPException(400, 'Credit reserve would be exceeded')
+            data=c.event_markets(sport,event_id)
+            found={}
+            for b in data.get('bookmakers',[]):
+                if classify_book(b.get('title',''),'oddsapi')['region']!='ontario': continue
+                for m in b.get('markets',[]):
+                    k=m.get('key','')
+                    if market_kind(k): found.setdefault(k,set()).add(b['title'])
+            return {'markets':[dict(key=k,books=len(v)) for k,v in sorted(found.items())], 'remaining':c.remaining}
+        except HTTPException: raise
+        except Exception: raise HTTPException(502, 'Advanced market catalogue unavailable') from None
+        finally:
+            sc.quota_at=datetime.now(timezone.utc).isoformat(); sc.lock.release()
+
+    @app.post('/api/advanced/scan')
+    def advanced_scan(sport: str, event_id: str, markets: str, books: Optional[str] = None):
+        sc = advanced_source(sport,event_id)
+        keys=set(markets.split('|'))
+        if not keys or len(keys)>30 or not all(market_kind(k) for k in keys): raise HTTPException(400, 'Select 1–30 supported advanced markets')
+        if not sc.lock.acquire(False): raise HTTPException(409, 'Scan in progress')
+        try:
+            c=sc.source.client; c.sports()
+            if c.remaining is None or c.remaining-len(keys)<sc.cfg.credit_reserve: raise HTTPException(400, 'Credit reserve would be exceeded')
+            data=c.event_odds(sport,event_id,sorted(keys))
+            result=analyze(data,keys,parse_books(books),sc.cfg.max_age_seconds)
+            return {**result,'remaining':c.remaining,'fetched_at':datetime.now(timezone.utc).isoformat()}
+        except HTTPException: raise
+        except Exception: raise HTTPException(502, 'Advanced odds request failed') from None
+        finally:
+            sc.quota_at=datetime.now(timezone.utc).isoformat(); sc.lock.release()
 
     @app.get('/api/coverage/snapshot')
     def coverage_snapshot(provider: str):

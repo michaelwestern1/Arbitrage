@@ -41,6 +41,15 @@ class OddsAPIClient:
         """Free endpoint (no credits)."""
         return self._get("/sports")
 
+    def events(self, sport):
+        return self._get(f"/sports/{sport}/events", dateFormat="iso")
+
+    def event_markets(self, sport, event_id):
+        return self._get(f"/sports/{sport}/events/{event_id}/markets", regions="ca", dateFormat="iso")
+
+    def event_odds(self, sport, event_id, markets):
+        return self._get(f"/sports/{sport}/events/{event_id}/odds", regions="ca", markets=','.join(markets), oddsFormat="decimal", dateFormat="iso")
+
     def odds(self, sport: str, regions: str = "us", markets: str = "h2h",
              bookmakers: str | None = None) -> list[dict]:
         params = dict(markets=markets, oddsFormat="decimal", dateFormat="iso")
