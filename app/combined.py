@@ -2,13 +2,13 @@
 Only exact known leagues, matching two teams and an unambiguous start time are joined.
 No live wagering or guarantee of regional prices / settlement equivalence.
 """
-from collections import defaultdict
+from collections import defaultdict, Counter
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import re
 import math
 import unicodedata
-from arbcanada.engine import Quote, find_arbs
+from arbcanada.engine import Quote, find_arbs, market_views
 from .directory import book_id
 from .regions import classify_book
 
@@ -77,7 +77,7 @@ def convert_outcome(r,league,home,away,market):
 def combined_research(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(minutes=10),now=None,min_roi=0):
     now=now or datetime.now(timezone.utc)
     allowed=lambda b: selected is None or book_id(b) in selected
-    groups={}; rejected=0
+    groups={}; rejected=0; reasons=Counter(); exclusions=Counter()
     def add_event(source,eid,league,h,a,start,name):
         key=(source,str(eid),league)
         h,a=team(h,league),team(a,league)
@@ -101,19 +101,27 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
         for r in batch['rows']:
             b=r.get('book',''); region=r.get('region',''); raw_league=r.get('competition') or r.get('sport')
             league=LEAGUES.get(raw_league)
-            if not league or (sports is not None and league not in sports) or not allowed(b): continue
-            if book_id(b) in {'playalberta','playnow','miseojeu','stx','stxca'}: continue
-            if source=='oddsrelay' and r.get('source_region') not in (None,'ca','on'): continue
-            if source=='pingodds' and region!='Ontario-labelled': continue
+            if not league:
+                exclusions['Unmapped league']+=1; continue
+            if (sports is not None and league not in sports) or not allowed(b):
+                exclusions['Outside selected league or sportsbook']+=1; continue
+            if book_id(b) in {'playalberta','playnow','miseojeu','stx','stxca'}:
+                exclusions['Other provincial feed']+=1; continue
+            if source=='oddsrelay' and r.get('source_region') not in (None,'ca','on'):
+                exclusions['Outside Canadian feed scope']+=1; continue
+            if source=='pingodds' and region!='Ontario-labelled':
+                exclusions['Unverified PingOdds feed']+=1; continue
             mk={'handicap':'spreads','over_under':'totals'}.get(r.get('market'),r.get('market'))
-            if mk not in ('h2h','spreads','totals') or (markets is not None and mk not in markets): continue
+            if mk not in ('h2h','spreads','totals') or (markets is not None and mk not in markets):
+                exclusions['Unsupported or unselected market']+=1; continue
             start,updated=stamp(r.get('commence')),stamp(r.get('updated'))
-            if not updated or not start or not (timedelta(0)<=now-updated<=max_age): rejected+=1; continue
+            if not updated or not start or not (timedelta(0)<=now-updated<=max_age):
+                rejected+=1; reasons['Missing, future or stale timestamp']+=1; continue
             h,a=r.get('home'),r.get('away'); eid=r.get('event_id') or (f'{h}|{a}|{start.isoformat()}' if h and a else None)
             g=add_event(source,eid,league,h,a,start,r.get('event_name',''))
-            if not g: rejected+=1; continue
+            if not g: rejected+=1; reasons['Invalid, conflicting or started event']+=1; continue
             o=convert_outcome(r,league,team(h,league),team(a,league),mk)
-            if not o: rejected+=1; continue
+            if not o: rejected+=1; reasons['Unrecognized outcome or line']+=1; continue
             try: price=float(r['odds'])
             except (ValueError,TypeError,KeyError): continue
             if not math.isfinite(price) or price<=1: continue
@@ -133,25 +141,28 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
                     attach.append(x);used.add(x['key']);matched+=1
             if attach: pools.append([b]+attach)
         pools.extend([x] for x in extras if x['key'] not in used)
-    results=[]; comparisons=0
+    results=[]; comparisons=0; views=[]; usable_books=set(); usable_sources=Counter(); coverage=defaultdict(lambda: {'prices':0,'events':set(),'books':set()})
     for pool in pools:
         anchor=pool[0]; league,(home,away)=anchor['signature']; event_id='research:'+str(anchor['key']); start=min(g['start'] for g in pool)
         # Require a complete market at each source/book before combining. Keep sources separate until this step.
         shapes=defaultdict(dict)
         for g in pool:
             for q,(o,p),region,source in g['rows']:
-                if q.updated.tzinfo is None or not timedelta(0)<=now-q.updated<=max_age: continue
+                if q.updated.tzinfo is None or not timedelta(0)<=now-q.updated<=max_age:
+                    exclusions['Stale or invalid quote in matched pool']+=1; continue
                 if q.market=='spreads': line=p if o==home else -p if p is not None else None
                 elif q.market=='totals': line=p
                 else: line=None
-                if q.market!='h2h' and (line is None or not math.isfinite(line) or abs(line)%1!=0.5): continue
+                if q.market!='h2h' and (line is None or not math.isfinite(line) or abs(line)%1!=0.5):
+                    exclusions['Unsupported or push-capable line']+=1; continue
                 k=(source,q.book,q.market,line,region)
                 old=shapes[k].get(o)
                 if old is None or q.updated>old.updated: shapes[k][o]=q
         options=defaultdict(list)
         for (src,name,mk,line,region),outs in shapes.items():
             expected={'Over','Under'} if mk=='totals' else {home,away,'Draw'} if mk=='h2h' and league.startswith('soccer') else {home,away}
-            if set(outs)!=expected: continue
+            if set(outs)!=expected:
+                exclusions['Incomplete outcome set (prices)']+=len(outs); continue
             options[(mk,line,book_id(name))].append((src,region,outs))
         quotes=[]; metadata={}
         for (mk,line,b), candidates in options.items():
@@ -162,6 +173,17 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
                 nq=replace(q,event_id=event_id,event_name=anchor['name'],sport=league,book=b,outcome=o,commence=start)
                 quotes.append(nq);metadata[(b,mk,o,q.point)]=(src,region,q.book)
         comparisons+=len(quotes)
+        for q in quotes:
+            src,region,name=metadata[(q.book,q.market,q.outcome,q.point)]
+            usable_books.add(q.book); usable_sources[src]+=1
+            c=coverage[(league,q.market)]; c['prices']+=1; c['events'].add(event_id); c['books'].add(q.book)
+        for v in market_views(quotes,max_age,now):
+            legs=[]
+            for q in v.picks:
+                src,region,name=metadata[(q.book,q.market,q.outcome,q.point)]
+                legs.append(dict(outcome=q.outcome,book=name,odds=q.odds,point=q.point,provider=src,region=region,updated=q.updated.isoformat()))
+            if all(l['provider']=='oddsapi' for l in legs): continue
+            views.append(dict(event_id=event_id,event_name=anchor['name'],sport=league,market=v.picks[0].market,commence=start.isoformat(),implied_pct=round(v.implied*100,4),legs=legs))
         for arb in find_arbs(quotes,100,min_roi,max_age,now):
             legs=[]
             for l in arb.legs:
@@ -169,4 +191,4 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
                 legs.append(dict(outcome=l.outcome if l.outcome in ('Draw','Over','Under') else l.outcome.title(),book=name,odds=l.odds,point=l.point,updated=l.updated.isoformat(),provider=src,region=region))
             if all(l['provider']=='oddsapi' for l in legs): continue
             results.append(dict(event_id=arb.event_id,event_name=arb.event_name,sport=arb.sport,market=arb.market,point=arb.point,commence=start.isoformat(),roi_pct=arb.roi_pct,oldest_quote=arb.oldest_quote.isoformat(),legs=legs,scope='Canadian research — settlement and province not verified'))
-    return {'results':sorted(results,key=lambda x:-x['roi_pct']),'matched_events':matched,'candidate_prices':comparisons,'rejected_prices':rejected}
+    return {'results':sorted(results,key=lambda x:-x['roi_pct']),'matched_events':matched,'candidate_prices':comparisons,'rejected_prices':rejected, 'rejection_reasons':dict(reasons), 'other_exclusions':dict(exclusions), 'usable_books':sorted(usable_books), 'usable_prices_by_source':dict(usable_sources), 'coverage':[dict(sport=s,market=m,prices=c['prices'],events=len(c['events']),books=len(c['books'])) for (s,m),c in sorted(coverage.items())], 'comparisons':sorted(views,key=lambda x:x['implied_pct'])[:200], 'comparison_count':len(views)}
