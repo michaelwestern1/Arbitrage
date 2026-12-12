@@ -23,6 +23,7 @@ from .regions import classify_book
 from .coverage import Coverage, CoverageError
 from .directory import directory
 from .combined import combined_research
+from .propline_review import review as propline_review
 from .advanced import analyze, market_kind, stamp
 from .relay_advanced import analyze_relay
 from .roster import Roster, OPEN_PATH
@@ -457,6 +458,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         result = combined_research(list(base.quotes) if base else [], batches,
                                  selected, leagues, chosen_markets,
                                  timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi)
+        result['propline_review']=propline_review(list(base.quotes) if base else [], batches, selected, leagues, chosen_markets, timedelta(seconds=cfg.max_age_seconds))
         roster=Roster.load_open(roster_path)
         result['roster_reference_coverage']=roster_coverage(roster)
         narrow={m[6:] for m in (chosen_markets or set()) if m.startswith('relay:') and kind(m[6:])}
