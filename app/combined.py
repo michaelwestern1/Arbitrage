@@ -11,6 +11,7 @@ import unicodedata
 from arbcanada.engine import Quote, find_arbs, market_views
 from .directory import book_id
 from .regions import classify_book
+from .propline import BOOK as PROP_BOOK, KEY as PROP_KEY, REGION as PROP_REGION
 
 LEAGUES = {
  'ice_hockey_nhl':'icehockey_nhl', 'icehockey_nhl':'icehockey_nhl',
@@ -220,6 +221,11 @@ def convert_outcome(r,league,home,away,market,source=None):
 def combined_research(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(minutes=10),now=None,min_roi=0):
     now=now or datetime.now(timezone.utc)
     allowed=lambda b: selected is None or book_id(b) in selected
+    # Lazy import avoids a cycle: the review uses these normalization helpers.
+    from .propline_review import review
+    prop_eligible=set()
+    if any(b.get('provider')=='propline' for b in batches):
+        review(base,batches,selected,sports,markets,max_age,now,eligible=prop_eligible)
     groups={}; rejected=0; reasons=Counter(); exclusions=Counter(); reject_counts=Counter(); reject_samples=defaultdict(list)
     league_diagnostics=Counter(); nba_fixtures=nba_fixture_index(base,now)
     def add_event(source,eid,league,h,a,start,name):
@@ -241,9 +247,17 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
             if o: g['rows'].append((q,o,'Ontario-labelled','oddsapi'))
     for batch in batches:
         source=batch['provider']
-        if source not in ('oddsrelay','pingodds'): continue
+        if source not in ('oddsrelay','pingodds','propline'): continue
         for r in batch['rows']:
             b=r.get('book',''); region=r.get('region','')
+            if source=='propline':
+                if (b!=PROP_BOOK or r.get('book_key')!=PROP_KEY or region!=PROP_REGION
+                    or r.get('sport')!='icehockey_nhl' or r.get('competition')!='icehockey_nhl'
+                    or r.get('subject') or r.get('player_id') or r.get('player_name')
+                    or r.get('period') is not None or r.get('team') is not None):
+                    exclusions['PropLine outside validated NHL scope']+=1; continue
+                if isinstance(r.get('odds'),bool) or not isinstance(r.get('odds'),(int,float)):
+                    exclusions['PropLine invalid price']+=1; continue
             league, mapping=resolve_league(r,source,nba_fixtures)
             if not league or mapping=='Corroborated NBA sport fallback':
                 league_diagnostics[(source,str(r.get('sport'))[:120],str(r.get('competition'))[:120],str(league or ''),mapping)]+=1
@@ -266,6 +280,16 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
             if not updated or not start or not (timedelta(0)<=now-updated<=max_age):
                 rejected+=1; reasons['Missing, future or stale timestamp']+=1; continue
             h,a=r.get('home'),r.get('away'); eid=r.get('event_id') or (f'{h}|{a}|{start.isoformat()}' if h and a else None)
+            if source=='propline':
+                ph,pa=team(h,league),team(a,league)
+                po=convert_outcome(r,league,ph,pa,mk,source=source)
+                eh,ea=teams_from_name(str(r.get('event_name') or ''))
+                if not po or (team(eh,league),team(ea,league))!=(ph,pa) or not r.get('event_id') or (mk=='h2h' and r.get('point') is not None):
+                    exclusions['PropLine invalid fixture or outcome']+=1; continue
+                side,line=po
+                if mk=='spreads' and side==pa and line is not None: line=-line
+                if (league,str(eid),mk,line,side,updated,r['odds']) not in prop_eligible:
+                    exclusions['PropLine no complete matching Ontario-labelled shape']+=1; continue
             g=add_event(source,eid,league,h,a,start,r.get('event_name',''))
             if not g: rejected+=1; reasons['Invalid, conflicting or started event']+=1; continue
             o=convert_outcome(r,league,team(h,league),team(a,league),mk,source=source)
@@ -293,7 +317,7 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
                 if len(near)==1 and near[0] is b and len(same_source)==1 and x['ordered_teams']==b['ordered_teams']:
                     attach.append(x);used.add(x['key']);matched+=1
             if attach: pools.append([b]+attach)
-        pools.extend([x] for x in extras if x['key'] not in used)
+        pools.extend([x] for x in extras if x['key'] not in used and x['key'][0]!='propline')
     results=[]; comparisons=0; views=[]; usable_books=set(); usable_sources=Counter(); coverage=defaultdict(lambda: {'prices':0,'events':set(),'books':set()})
     for pool in pools:
         anchor=pool[0]; league,(home,away)=anchor['signature']; event_id='research:'+str(anchor['key']); start=min(g['start'] for g in pool)
@@ -319,6 +343,8 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
             if conflicting[(src,name,mk,line,region)]:
                 exclusions['Conflicting same-time quote (market prices)']+=len(outs); continue
             expected={'Over','Under'} if mk=='totals' else {home,away,'Draw'} if mk=='h2h' and league.startswith('soccer') else {home,away}
+            if src=='propline' and len({q.updated for q in outs.values()})!=1:
+                exclusions['PropLine inconsistent delivery']+=len(outs); continue
             if set(outs)!=expected:
                 exclusions['Incomplete outcome set (prices)']+=len(outs); continue
             options[(mk,line,book_id(name))].append((src,region,outs))

@@ -211,3 +211,7 @@ PropLine documents full-game scope by default: https://prop-line.com/docs (Perio
 ### V35 — Ontario directory and stored feed freshness
 
 The live selection is limited to the 34 sports-betting sites in the dated Ontario directory plus OLG (35 total). The obsolete Unibet catalogue entry is removed. Demo books remain available as explicit simulated observations. The feed freshness table reports stored row counts, not unique markets or verified opportunities. A fresh row requires an upcoming event and a valid provider timestamp within the configured age window. Unknown, future, started and stale rows are reported separately; the latest update is not proof of availability. PropLine remains evaluation-only because matching market shapes does not prove identical settlement rules. No new data provider or automated odds requests are added.
+
+## V36 — Conditional PropLine NHL comparisons
+
+Supersedes the evaluation-only policy for theScore Bet NHL standard markets. Fresh complete pairs must match an unambiguous, ordered Ontario-labelled Odds API fixture within ten minutes and an identical complete half-point spread/total or moneyline shape. Conflicts, incomplete markets, unknown teams, stale quotes, and unmatched fixtures stay excluded. PropLine is never included in the Ontario-only engine. Other PropLine leagues remain evaluation-only. No settlement equivalence, live availability or profitability is established. No new books or API calls are added.

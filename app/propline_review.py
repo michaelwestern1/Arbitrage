@@ -1,4 +1,4 @@
-"""Read-only feed QA. No prices, opportunities, stakes or settlement inference.
+"""Read-only feed QA and conditional research eligibility. No settlement inference.
 Compare stored fixture identities, not provider IDs across providers.
 """
 from collections import defaultdict, Counter
@@ -12,7 +12,7 @@ from .propline import SPORTS, MARKETS, BOOK, KEY, REGION
 
 
 def review(base, batches, selected=None, sports=None, markets=None,
-           max_age=timedelta(minutes=10), now=None):
+           max_age=timedelta(minutes=10), now=None, eligible=None):
     now = now or datetime.now(timezone.utc)
     allowed = lambda b: selected is None or book_id(b) in selected
     known = {s: set(a.values()) for s, a in OTHER_ALIASES.items()}
@@ -108,5 +108,12 @@ def review(base, batches, selected=None, sports=None, markets=None,
             if len(reverse)!=1: c[src+'_ambiguous']+=1; continue
             if not shapes or not complete(rg): continue
             c[src+'_matches']+=1
-            for mk,_ in shapes & complete(rg): c[src+'_'+mk]+=1
-    return {'leagues':[dict(league=s,**dict(c)) for s,c in sorted(counts.items())], 'rejections':dict(rejected), 'settlement':'Not verified across feeds; evaluation only'}
+            for mk,line in shapes & complete(rg):
+                c[src+'_'+mk]+=1
+                # Only the live-tested NHL board, with a complete Ontario-labelled
+                # reference market. This is format compatibility, not settlement proof.
+                if eligible is not None and src=='oddsapi' and k[1]=='icehockey_nhl':
+                    sides=g['shapes'][(book_id(BOOK),mk,line)]
+                    for side,(updated,price) in sides.items():
+                        eligible.add((k[1],k[2],mk,line,side,updated,price))
+    return {'leagues':[dict(league=s,**dict(c)) for s,c in sorted(counts.items())], 'rejections':dict(rejected), 'settlement':'Not verified across feeds; eligible NHL shapes may enter conditional research only'}
