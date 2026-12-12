@@ -19,6 +19,7 @@ from arbcanada.engine import Arb, MarketView, Quote, find_arbs, market_views
 from .config import Config
 from .sources import CreditsLow, DemoSource, LiveSource, PapiSource
 from .store import Store
+from .cache_io import atomic_json
 from .regions import classify_book
 from .coverage import Coverage, CoverageError
 from .directory import directory
@@ -85,6 +86,7 @@ class Scanner:
     def __init__(self, cfg: Config, source=None, store: Store | None = None):
         self.cfg = cfg
         self.source = source or (DemoSource() if cfg.mode == "demo" else (PapiSource(cfg) if cfg.provider == "oddspapi" else LiveSource(cfg)))
+        Path(cfg.db_path).parent.mkdir(parents=True, exist_ok=True)
         self.store = store or Store(cfg.db_path)
         self.quotes: list[Quote] = []
         self.views: list[MarketView] = []
@@ -111,8 +113,8 @@ class Scanner:
         self.scan_once()
 
     def _save_cache(self):
-        self.cache.write_text(json.dumps({"fetched_at": self.last_scan, "provider": self.cfg.provider, "config": self._cache_config(),
-                                          "quotes": [quote_to_json(q) for q in self.quotes], "quota": self._quota_snapshot(), "last_selection": self.last_selection}))
+        atomic_json(self.cache,{"fetched_at": self.last_scan, "provider": self.cfg.provider, "config": self._cache_config(),
+                                          "quotes": [quote_to_json(q) for q in self.quotes], "quota": self._quota_snapshot(), "last_selection": self.last_selection})
 
     def _cache_config(self):
         return [self.cfg.provider, self.cfg.sports, self.cfg.markets, self.cfg.regions, self.cfg.bookmakers, self.cfg.papi_books, self.cfg.papi_max_fixtures]
@@ -173,7 +175,8 @@ class Scanner:
             self.fetched_at = datetime.now(timezone.utc)
             self.last_scan = self.fetched_at.isoformat()
             if self.cfg.mode == "live":
-                self._save_cache()
+                try: self._save_cache()
+                except (OSError, ValueError, TypeError): self.error = "Snapshot cache write failed; data retained in memory."
             self._refresh_views()
             current = set()
             for a in self.arbs(100.0, 0.0):
@@ -302,7 +305,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         finally:
             stop.set()
 
-    app = FastAPI(title="ArbCanada V42", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V43", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -432,9 +435,10 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
     def history(limit: int = Query(50, ge=1, le=500), provider: Optional[str] = None):
         return pick(provider).store.recent(limit)
 
-    coverage = Coverage()
-    audit_history = AuditHistory()
-    relay_audit_history = AuditHistory()
+    persist = cfg.mode == 'live'
+    coverage = Coverage(cfg.db_path + '.supplemental.cache.json' if persist else None)
+    audit_history = AuditHistory(cache_path=cfg.db_path + '.propline-audit.cache.json' if persist else None)
+    relay_audit_history = AuditHistory(cache_path=cfg.db_path + '.oddsrelay-audit.cache.json' if persist else None)
 
     @app.get('/api/coverage')
     def coverage_status():
@@ -475,6 +479,8 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             result['propline_audit_history']=audit_history.summary(selected,leagues)
             result['oddsrelay_price_audit']=propline_price_audit(list(base.quotes) if base else [],batches,selected,leagues,chosen_markets,timedelta(seconds=cfg.max_age_seconds),now=now,history=relay_audit_history,source='oddsrelay')
             result['oddsrelay_audit_history']=relay_audit_history.summary(selected,leagues)
+            audit_history.flush(); relay_audit_history.flush()
+            result['audit_cache_state']={'propline':audit_history.cache_state,'oddsrelay':relay_audit_history.cache_state}
         result['nfl_fixture_reference']=nfl_status
         roster=Roster.load_open(roster_path)
         result['roster_reference_coverage']=roster_coverage(roster)

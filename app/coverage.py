@@ -4,6 +4,8 @@ All calls are manual, bounded and use server-side credentials.
 import os
 import math
 import threading
+from pathlib import Path
+from .cache_io import atomic_json, read_json
 from datetime import datetime, timezone
 import requests
 from .relay_markets import raw_keys, catalog_keys, kind
@@ -84,11 +86,47 @@ def parse_relay(data):
     return out
 
 class Coverage:
-    def __init__(self):
+    def __init__(self, cache_path=None):
         self.keys={'pingodds':os.getenv('PINGODDS_API_KEY',''),'oddsrelay':os.getenv('ODDSRELAY_KEY',''),'propline':os.getenv('PROPLINE_API_KEY','')}
         self.lock=threading.Lock(); self.snapshots={}; self.quotas={}; self.batches={}; self.propline_diagnostics={}; self.propline_catalog={}
+        self.cache_path=Path(cache_path) if cache_path else None
+        self.cache_state='disabled' if self.cache_path is None else 'not loaded'
+        self._load_cache()
+
+    def _load_cache(self):
+        if self.cache_path is None or not self.cache_path.exists(): return
+        try:
+            data=read_json(self.cache_path)
+            if data['version']!=1: raise ValueError('unsupported cache')
+            batches={}
+            for item in data['batches']:
+                p,s,m=item['key']; snap=item['snapshot']
+                if p not in self.keys or not self.keys[p]: continue
+                if not isinstance(s,str) or not isinstance(m,str) or not isinstance(snap['rows'],list): raise ValueError('invalid batch')
+                summary=snap['summary']
+                if summary['sport']!=s or summary['market']!=m: raise ValueError('invalid batch metadata')
+                fetched=datetime.fromisoformat(summary['fetched_at'])
+                if fetched.tzinfo is None or fetched>datetime.now(timezone.utc): raise ValueError('invalid timestamp')
+                if any(not isinstance(r,dict) or not {'book','region','updated','commence','market'}<=r.keys() for r in snap['rows']): raise ValueError('invalid row')
+                batches[p,s,m]=snap
+            self.batches=batches
+            for (p,_,_),snap in batches.items():
+                if p not in self.snapshots or snap['summary']['fetched_at']>self.snapshots[p]['summary']['fetched_at']:
+                    self.snapshots[p]=snap
+            self.cache_state='restored'
+        except (OSError,ValueError,TypeError,KeyError,AttributeError):
+            self.batches={}; self.snapshots={}; self.cache_state='invalid; refresh required'
+
+    def _save_cache(self):
+        if self.cache_path is None: return
+        try:
+            atomic_json(self.cache_path,{'version':1,'batches':[{'key':list(k),'snapshot':v} for k,v in self.batches.items()]})
+            self.cache_state='saved'
+        except (OSError,ValueError,TypeError):
+            self.cache_state='write failed; memory only'
+
     def status(self):
-        return {'propline_diagnostics':list(self.propline_diagnostics.values()),'propline_catalog':list(self.propline_catalog.values()),'providers':[{'name':p,'configured':bool(k),'quota':self.quotas.get(p),'snapshot':self.snapshots.get(p,{}).get('summary')} for p,k in self.keys.items()], 'batches':[{'provider':p,**snap['summary']} for (p,_,_),snap in list(self.batches.items())], 'directory':{'oddsapi':ODDS_BOOKS,'pingodds':list(PING_BOOKS.values()),'oddsrelay':RELAY_BOOKS,'propline':[v[0] for v in propline.AUDIT_BOOKS.values()]}, 'sports':{'pingodds':PING_LEAGUES,'oddsrelay':RELAY_SPORTS,'propline':propline.SPORTS}}
+        return {'cache_state':self.cache_state,'propline_diagnostics':list(self.propline_diagnostics.values()),'propline_catalog':list(self.propline_catalog.values()),'providers':[{'name':p,'configured':bool(k),'quota':self.quotas.get(p),'snapshot':self.snapshots.get(p,{}).get('summary')} for p,k in self.keys.items()], 'batches':[{'provider':p,**snap['summary']} for (p,_,_),snap in list(self.batches.items())], 'directory':{'oddsapi':ODDS_BOOKS,'pingodds':list(PING_BOOKS.values()),'oddsrelay':RELAY_BOOKS,'propline':[v[0] for v in propline.AUDIT_BOOKS.values()]}, 'sports':{'pingodds':PING_LEAGUES,'oddsrelay':RELAY_SPORTS,'propline':propline.SPORTS}}
     def get(self,p,path,params):
         base={'pingodds':'https://api.pingodds.com','oddsrelay':'https://api.oddsrelay.io','propline':'https://api.prop-line.com'}[p]
         r=requests.get(base+path,params=params,headers={**({'X-API-Key':self.keys[p]} if p=='propline' else {'Authorization':'Bearer '+self.keys[p]}),'Accept-Encoding':'gzip'},timeout=25,allow_redirects=False)
@@ -188,5 +226,6 @@ class Coverage:
                     subset=[r for r in rows if r['market']==mk]
                     self.batches[(p,sport,mk)]={'summary':{**summary,'market':mk,'prices':len(subset),'books':sorted({r['book'] for r in subset}),'events':len({(r['event_name'],r['commence']) for r in subset})},'rows':subset}
             else: self.batches[(p,sport,market)]=result
+            self._save_cache()
             return result
         finally: self.lock.release()

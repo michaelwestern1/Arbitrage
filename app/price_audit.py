@@ -2,6 +2,8 @@
 from collections import defaultdict, Counter, OrderedDict
 from hashlib import sha256
 from threading import Lock
+from pathlib import Path
+from .cache_io import atomic_json, read_json
 from datetime import datetime, timedelta, timezone
 from math import isfinite, isclose
 from .combined import team, teams_from_name, convert_outcome, stamp, NHL, OTHER_ALIASES, resolve_league, nba_fixture_index
@@ -81,14 +83,37 @@ def audit(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(
 
 
 class AuditHistory:
-    """Bounded process-local observation counts; not independent samples or region evidence."""
-    def __init__(self,limit=10000):
+    """Bounded, optionally persistent observations; not independent samples or region evidence."""
+    def __init__(self,limit=10000,cache_path=None):
         self.limit=limit; self.entries=OrderedDict(); self.lock=Lock()
+        self.cache_path=Path(cache_path) if cache_path else None
+        self.cache_state='disabled' if self.cache_path is None else 'not loaded'
+        self.dirty=False
+        if self.cache_path is not None and self.cache_path.exists():
+            try:
+                data=read_json(self.cache_path, 8*1024*1024)
+                if data['version']!=1: raise ValueError('unsupported cache')
+                entries=OrderedDict()
+                for digest,book,league,equal,seen in data['entries'][-self.limit:]:
+                    seen=datetime.fromisoformat(seen)
+                    if seen.tzinfo is None or not isinstance(equal,bool) or not all(isinstance(v,str) for v in (digest,book,league)): raise ValueError('invalid observation')
+                    entries[digest]=(book,league,equal,seen)
+                self.entries=entries; self.cache_state='restored'
+            except (OSError,ValueError,TypeError,KeyError,AttributeError): self.cache_state='invalid; refresh required'
+
+    def flush(self):
+        with self.lock:
+            if self.cache_path is None or not self.dirty: return
+            try:
+                atomic_json(self.cache_path,{'version':1,'entries':[[d,b,s,e,t.isoformat()] for d,(b,s,e,t) in self.entries.items()]})
+                self.cache_state='saved'; self.dirty=False
+            except (OSError,ValueError,TypeError): self.cache_state='write failed; memory only' 
 
     def record(self,digest,book,league,equal,now):
         with self.lock:
             if digest in self.entries: return
             self.entries[digest]=(book,league,equal,now)
+            self.dirty=True
             while len(self.entries)>self.limit: self.entries.popitem(last=False)
 
     def summary(self,selected=None,leagues=None):
