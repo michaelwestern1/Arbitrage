@@ -6,6 +6,7 @@ import binascii
 import secrets
 import json
 import threading
+from time import perf_counter
 from contextlib import asynccontextmanager
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
@@ -24,7 +25,7 @@ from .regions import classify_book
 from .coverage import Coverage, CoverageError
 from .directory import directory
 from .combined import combined_research
-from .propline_review import review as propline_review
+from .calculation_cache import CalculationCache, next_boundary
 from .price_audit import audit as propline_price_audit, AuditHistory
 from .advanced import analyze, market_kind, stamp
 from .relay_advanced import analyze_relay
@@ -305,7 +306,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         finally:
             stop.set()
 
-    app = FastAPI(title="ArbCanada V43", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V44", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -462,22 +463,40 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
     def coverage_combined():
         return {'batches': [{'provider':p, **snap} for (p, _, _), snap in list(coverage.batches.items())]}
 
+    calculation_cache = CalculationCache()
+    empty_quotes = []
+
     @app.get('/api/research/comparison')
     def research_comparison(books: Optional[str] = None, sports: Optional[str] = None,
                             markets: Optional[str] = None, min_roi: float = Query(0, ge=0), detail: bool = True):
+        started = perf_counter()
         base = scanners.get('oddsapi')
-        batches = [{'provider':p, **snap} for (p, _, _), snap in list(coverage.batches.items())]
+        base_quotes = base.quotes if base else empty_quotes
+        snapshot_items = list(coverage.batches.items())
+        batches = [{'provider':p, **snap} for (p, _, _), snap in snapshot_items]
+        refs = (base_quotes, *(snap for _,snap in snapshot_items))
         selected, leagues, chosen_markets = parse_books(books), parse_books(sports), parse_books(markets)
         now = datetime.now(timezone.utc)
+        max_age = timedelta(seconds=cfg.max_age_seconds)
         nfl_status, nfl_matches = fixture_reference.evaluate(batches, now)
-        result = combined_research(list(base.quotes) if base else [], batches,
-                                 selected, leagues, chosen_markets,
-                                 timedelta(seconds=cfg.max_age_seconds), now=now, min_roi=min_roi, nfl_matches=nfl_matches, canada_first=True)
+        def frozen(value): return None if value is None else frozenset(value)
+        key = (tuple(k for k,_ in snapshot_items), frozen(selected), frozen(leagues), frozen(chosen_markets), min_roi, max_age, frozenset(nfl_matches))
+        cached = calculation_cache.get(key, refs, now)
+        hit = cached is not None
+        if hit:
+            result, reviewed = cached
+        else:
+            reviewed = {}
+            result = combined_research(base_quotes, batches, selected, leagues, chosen_markets,
+                                       max_age, now=now, min_roi=min_roi, nfl_matches=nfl_matches,
+                                       canada_first=True, review_output=reviewed)
+            calculation_cache.put(key, refs, now, next_boundary(base_quotes,batches,now,max_age), (result,reviewed))
+        core_seconds = perf_counter()-started
         if detail:
-            result['propline_review']=propline_review(list(base.quotes) if base else [], batches, selected, leagues, chosen_markets, timedelta(seconds=cfg.max_age_seconds), now=now, nfl_matches=nfl_matches, canada_first=True)
-            result['propline_price_audit']=propline_price_audit(list(base.quotes) if base else [],batches,selected,leagues,chosen_markets,timedelta(seconds=cfg.max_age_seconds),history=audit_history)
+            result['propline_review']=reviewed
+            result['propline_price_audit']=propline_price_audit(base_quotes,batches,selected,leagues,chosen_markets,max_age,now=now,history=audit_history)
             result['propline_audit_history']=audit_history.summary(selected,leagues)
-            result['oddsrelay_price_audit']=propline_price_audit(list(base.quotes) if base else [],batches,selected,leagues,chosen_markets,timedelta(seconds=cfg.max_age_seconds),now=now,history=relay_audit_history,source='oddsrelay')
+            result['oddsrelay_price_audit']=propline_price_audit(base_quotes,batches,selected,leagues,chosen_markets,timedelta(seconds=cfg.max_age_seconds),now=now,history=relay_audit_history,source='oddsrelay')
             result['oddsrelay_audit_history']=relay_audit_history.summary(selected,leagues)
             audit_history.flush(); relay_audit_history.flush()
             result['audit_cache_state']={'propline':audit_history.cache_state,'oddsrelay':relay_audit_history.cache_state}
@@ -486,7 +505,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         result['roster_reference_coverage']=roster_coverage(roster)
         narrow={m[6:] for m in (chosen_markets or set()) if m.startswith('relay:') and kind(m[6:])}
         if chosen_markets and ('relay_all' in chosen_markets or narrow):
-            extra = analyze_relay(batches, selected, leagues, timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi, market_keys=None if 'relay_all' in chosen_markets else narrow, base=list(base.quotes) if base else [], roster=roster)
+            extra = analyze_relay(batches, selected, leagues, timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi, market_keys=None if 'relay_all' in chosen_markets else narrow, base=base_quotes, roster=roster)
             result['results'] = sorted(result['results']+extra['results'], key=lambda x:-x['roi_pct'])
             result['comparisons'] = sorted(result['comparisons']+extra['comparisons'], key=lambda x:x['implied_pct'])[:200]
             result['candidate_prices'] += extra['candidate_prices']
@@ -497,6 +516,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             result['advanced_prices'] = extra['candidate_prices']
             for field in ('advanced_rejections_by_market','advanced_rejection_samples','advanced_identity_diagnostics','roster_diagnostics','roster_samples','unverified_player_coverage'):
                 result[field] = extra[field]
+        result['calculation'] = {'cache': 'hit' if hit else 'miss', 'core_ms':round(core_seconds*1000,1), 'total_ms':round((perf_counter()-started)*1000,1)}
         return result
 
     # Advanced requests are explicit, scoped to one event and guarded by confirmed quota.

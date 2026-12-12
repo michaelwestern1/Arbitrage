@@ -3,6 +3,7 @@ Only exact known leagues, matching two teams and an unambiguous start time are j
 No live wagering or guarantee of regional prices / settlement equivalence.
 """
 from collections import defaultdict, Counter
+from functools import lru_cache
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import re
@@ -55,7 +56,11 @@ NHL_TEAMS = (
 )
 
 def norm(s):
-    return ' '.join(re.findall(r'[a-z0-9]+', ''.join(c for c in unicodedata.normalize('NFKD',str(s or '').lower()) if not unicodedata.combining(c))))
+    return _norm_text(str(s or ''))
+
+@lru_cache(maxsize=8192)
+def _norm_text(s):
+    return ' '.join(re.findall(r'[a-z0-9]+', ''.join(c for c in unicodedata.normalize('NFKD',s.lower()) if not unicodedata.combining(c))))
 
 def _nhl_aliases():
     candidates=defaultdict(set)
@@ -111,8 +116,12 @@ def expected_unit(league):
     return None
 
 def stamp(s):
+    return _stamp_text(str(s))
+
+@lru_cache(maxsize=16384)
+def _stamp_text(s):
     try:
-        x=datetime.fromisoformat(str(s).replace('Z','+00:00'))
+        x=datetime.fromisoformat(s.replace('Z','+00:00'))
         return x if x.tzinfo is not None else None
     except (ValueError,TypeError): return None
 
@@ -122,7 +131,11 @@ def teams_from_name(name):
 
 def league_key(value):
     # Normalize separators and case, never substring-match league names.
-    return re.sub(r'[\s_-]+','_',value.strip().lower()) if isinstance(value,str) else ''
+    return _league_text(value) if isinstance(value,str) else ''
+
+@lru_cache(maxsize=2048)
+def _league_text(value):
+    return re.sub(r'[\s_-]+','_',value.strip().lower())
 
 
 def nba_fixture_index(base, now):
@@ -218,14 +231,15 @@ def convert_outcome(r,league,home,away,market,source=None):
     if t not in (home,away): return None
     return t,p
 
-def combined_research(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(minutes=10),now=None,min_roi=0,nfl_matches=None,canada_first=False):
+def combined_research(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(minutes=10),now=None,min_roi=0,nfl_matches=None,canada_first=False,review_output=None):
     now=now or datetime.now(timezone.utc)
     allowed=lambda b: selected is None or book_id(b) in selected
     # Lazy import avoids a cycle: the review uses these normalization helpers.
     from .propline_review import review
     prop_eligible=set()
-    if any(b.get('provider')=='propline' for b in batches):
-        review(base,batches,selected,sports,markets,max_age,now,eligible=prop_eligible,nfl_matches=nfl_matches,canada_first=canada_first)
+    if review_output is not None or any(b.get('provider')=='propline' for b in batches):
+        reviewed=review(base,batches,selected,sports,markets,max_age,now,eligible=prop_eligible,nfl_matches=nfl_matches,canada_first=canada_first)
+        if review_output is not None: review_output.update(reviewed)
     groups={}; rejected=0; reasons=Counter(); exclusions=Counter(); reject_counts=Counter(); reject_samples=defaultdict(list)
     league_diagnostics=Counter(); nba_fixtures=nba_fixture_index(base,now)
     def add_event(source,eid,league,h,a,start,name):

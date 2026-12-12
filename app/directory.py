@@ -1,10 +1,12 @@
 """Canadian book catalogue; a brand identity is not a feed jurisdiction."""
 import re
+from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 from .coverage import ODDS_BOOKS, RELAY_BOOKS, PING_BOOKS
 from .propline import BOOK as PROPLINE_BOOK, AUDIT_BOOKS, CANADIAN_KEYS
 
 
+@lru_cache(maxsize=2048)
 def book_id(name):
     name = re.sub(r'\s*\(CA\s*-\s*ON\)\s*$', '', name, flags=re.I)
     name = re.sub(r'(?:\s+(?:Ontario|CA))+$', '', name, flags=re.I)

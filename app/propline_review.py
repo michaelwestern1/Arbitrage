@@ -35,7 +35,9 @@ def review(base, batches, selected=None, sports=None, markets=None,
             if src == 'propline': rejected['Conflicting fixture orientation'] += 1
             return
         signature = (league, h, a)
-        g = groups.setdefault(k, {'sig': signature, 'start': start, 'name': str(name), 'shapes': defaultdict(dict), 'conflicts': set()})
+        if k not in groups:
+            groups[k] = {'sig': signature, 'start': start, 'name': str(name), 'shapes': defaultdict(dict), 'conflicts': set()}
+        g = groups[k]
         if g['sig'] != signature or g['start'] != start:
             bad.add(k); return
         if not updated or not timedelta(0) <= now-updated <= max_age:
@@ -97,22 +99,27 @@ def review(base, batches, selected=None, sports=None, markets=None,
     for k,g in groups.items():
         if k[0]=='propline' and k in bad: rejected['Conflicting event ID']+=1
     sources=('oddsapi','oddsrelay','pingodds')
+    by_source_signature=defaultdict(list)
+    complete_shapes={}
+    for k,g in good.items():
+        by_source_signature[(k[0],g['sig'])].append((k,g))
+        complete_shapes[k]=complete(g)
     for k,g in good.items():
         if k[0]!='propline': continue
         c=counts[k[1]]; c['fixtures']+=1
-        shapes=complete(g)
+        shapes=complete_shapes[k]
         for mk,_ in shapes: c['complete_'+mk]+=1
         for src in sources:
-            near=[(rk,rg) for rk,rg in good.items() if rk[0]==src and rg['sig']==g['sig'] and abs(rg['start']-g['start'])<=timedelta(minutes=10)]
+            near=[(rk,rg) for rk,rg in by_source_signature[(src,g['sig'])] if abs(rg['start']-g['start'])<=timedelta(minutes=10)]
             if len(near)!=1:
                 if len(near)>1: c[src+'_ambiguous']+=1
                 continue
-            _,rg=near[0]
-            reverse=[pk for pk,pg in good.items() if pk[0]=='propline' and pg['sig']==rg['sig'] and abs(pg['start']-rg['start'])<=timedelta(minutes=10)]
+            rk,rg=near[0]
+            reverse=[pk for pk,pg in by_source_signature[('propline',rg['sig'])] if abs(pg['start']-rg['start'])<=timedelta(minutes=10)]
             if len(reverse)!=1: c[src+'_ambiguous']+=1; continue
-            if not shapes or not complete(rg): continue
+            if not shapes or not complete_shapes[rk]: continue
             c[src+'_matches']+=1
-            for mk,line in shapes & complete(rg):
+            for mk,line in shapes & complete_shapes[rk]:
                 c[src+'_'+mk]+=1
                 # NHL or independently matched NFL, with a complete Ontario-labelled
                 # reference market. This is format compatibility, not settlement proof.
@@ -129,7 +136,7 @@ def review(base, batches, selected=None, sports=None, markets=None,
             league,h,a=g['sig']
             if league not in ('icehockey_nhl','basketball_nba','americanfootball_nfl'): continue
             if league=='americanfootball_nfl' and (k[2],h,a,g['start']) not in (nfl_matches or set()): continue
-            if any(pk!=k and pg['sig']==g['sig'] and abs(pg['start']-g['start'])<=timedelta(minutes=10) for pk,pg in props):
+            if any(pk!=k and pg['sig']==g['sig'] and abs(pg['start']-g['start'])<=timedelta(minutes=10) for pk,pg in by_source_signature[('propline',g['sig'])]):
                 rejected['Ambiguous PropLine fixture identity']+=1; continue
             for (bid,mk,line),sides in g['shapes'].items():
                 expected={'Over','Under'} if mk=='totals' else {h,a}
