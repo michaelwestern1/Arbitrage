@@ -13,6 +13,7 @@ BOOKS = {'bet365': 'Bet365', 'caesars': 'Caesars', '888sport': '888sport',
 SPORTS = ('nhl', 'nba', 'nfl')
 MARKETS = ('h2h', 'spreads', 'totals')
 BASE = 'https://oddslink.app/v1'
+MAX_AUDIT_ROWS = 30000
 
 
 def _timestamp(value):
@@ -35,7 +36,11 @@ def _region_fields(book):
             if isinstance(book.get(k), str)}
 
 
-def summarize(sport, data, now, max_age=600):
+def _short_text(value):
+    return value.strip()[:200] if isinstance(value, str) else ''
+
+
+def summarize(sport, data, now, max_age=600, price_rows=None):
     if not isinstance(data, list):
         raise ValueError('Expected fixture array')
     result = []
@@ -72,6 +77,21 @@ def summarize(sport, data, now, max_age=600):
                         if mk != 'h2h':
                             valid = valid and isinstance(point, (float, int)) and not isinstance(point, bool) and math.isfinite(point)
                         row['outcomes' if valid else 'invalid_outcomes'] += 1
+                        if valid and price_rows is not None and len(price_rows) < MAX_AUDIT_ROWS:
+                            updated = _timestamp(market.get('last_update'))
+                            price_rows.append({
+                                'sport': sport, 'book': name, 'book_key': key,
+                                'fixture_id': _short_text(fixture.get('id')),
+                                'home_team': _short_text(fixture.get('home_team')),
+                                'away_team': _short_text(fixture.get('away_team')),
+                                'commence_time': starts.isoformat(), 'market': mk,
+                                'outcome': _short_text(out['name']),
+                                'point': point if mk != 'h2h' else None,
+                                'decimal_price': price,
+                                'last_update': updated.isoformat() if updated else None,
+                                'captured_at': now.isoformat(),
+                                'region_status': 'Unverified; audit only',
+                            })
                     updated = _timestamp(market.get('last_update'))
                     if updated is None:
                         row['missing_or_invalid_timestamps'] += 1
@@ -141,7 +161,8 @@ class OddsLinkAudit:
 
     def run(self):
         report = {'checked_at': datetime.now(timezone.utc).isoformat(), 'mode': 'audit only',
-                  'account': {}, 'requests': [], 'rows': [], 'not_listed': ['ToonieBet'], 'errors': []}
+                  'account': {}, 'requests': [], 'rows': [], 'not_listed': ['ToonieBet'], 'errors': [],
+                  'price_rows': [], 'price_rows_omitted': 0, 'max_age_seconds': self.max_age}
         data, meta = self.get('/account/usage')
         report['requests'].append({'operation': 'account usage', **meta})
         if not isinstance(data, dict):
@@ -169,7 +190,8 @@ class OddsLinkAudit:
                 report['errors'].append(sport.upper() + ': request failed; stopped without retry.')
                 break
             try:
-                report['rows'].extend(summarize(sport, data, datetime.now(timezone.utc), self.max_age))
+                report['rows'].extend(summarize(sport, data, datetime.now(timezone.utc), self.max_age, report['price_rows']))
+                report['price_rows_omitted'] = sum(r['outcomes'] for r in report['rows']) - len(report['price_rows'])
             except (ValueError, OverflowError):
                 report['errors'].append(sport.upper() + ': invalid response shape; stopped.')
                 break
