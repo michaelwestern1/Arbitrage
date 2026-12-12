@@ -10,6 +10,7 @@ from .fixture_reference import LEAGUE as NFL
 from .oddslink_audit import BOOKS
 
 LEAGUES = {'nba': NBA, 'nhl': NHL, 'nfl': NFL}
+MAX_ISSUE_DETAILS = 200
 
 
 def review(report, nfl_reference, league_reference, now):
@@ -70,6 +71,18 @@ def review(report, nfl_reference, league_reference, now):
     for key, state in checks.items():
         totals[key[:2]]['fixture '+state] += 1
     market_groups = defaultdict(list)
+    issue_details = []
+    issue_totals = Counter()
+
+    def issue(key, reason, **details):
+        issue_totals[reason] += 1
+        if len(issue_details) < MAX_ISSUE_DETAILS:
+            issue_details.append({'sport': key[0], 'book': BOOKS[key[1]],
+                                  'fixture_id': key[2], 'reason': reason, **details})
+
+    for key, state in checks.items():
+        if state != 'matched':
+            issue(key, 'fixture ' + state)
     market_counts = defaultdict(Counter)
     timestamp_counts = defaultdict(Counter)
     for r in rows:
@@ -83,6 +96,10 @@ def review(report, nfl_reference, league_reference, now):
         timestamp_counts[key[:2]][reason] += 1
         fresh = reason == 'fresh'
         c['fresh outcomes' if fresh else 'stale / missing / future outcomes'] += 1
+        if not fresh:
+            issue(key, 'timestamp ' + reason, market=r.get('market'), outcome=r.get('outcome'),
+                  point=r.get('point'), last_update=r.get('last_update'),
+                  age_seconds=round(age, 2) if age is not None else None)
         if not fresh or checks.get(key) != 'matched':
             continue
         c['fresh outcomes on matched fixtures'] += 1
@@ -111,6 +128,7 @@ def review(report, nfl_reference, league_reference, now):
             line = point
         if not side or not (isinstance(price, (int, float)) and not isinstance(price, bool) and math.isfinite(price) and price > 1):
             market['unrecognized / invalid outcomes'] += 1
+            issue(key, 'unrecognized / invalid outcome', market=mk, outcome=r.get('outcome'), point=point)
             continue
         market_groups[key + (mk, line)].append(side)
     for key, sides in market_groups.items():
@@ -119,8 +137,12 @@ def review(report, nfl_reference, league_reference, now):
         c['line groups'] += 1
         if len(sides) != len(set(sides)):
             c['duplicate-side groups'] += 1
+            issue(key, 'duplicate-side group', market=key[3], point=key[4],
+                  observed_sides=dict(Counter(sides)), expected_sides=sorted(expected))
         elif set(sides) != expected:
             c['incomplete groups'] += 1
+            issue(key, 'incomplete group', market=key[3], point=key[4],
+                  observed_sides=dict(Counter(sides)), expected_sides=sorted(expected))
         else:
             c['two-sided shape groups'] += 1
     return {'checked_at': now.isoformat(), 'mode': 'audit only', 'rows': [
@@ -129,5 +151,9 @@ def review(report, nfl_reference, league_reference, now):
          'timestamp_counts': dict(timestamp_counts[sport, book]),
          'market_shape_counts': dict(market_counts[sport, book])}
         for (sport, book), counts in sorted(totals.items())],
+        'issue_details': issue_details, 'issue_totals': dict(issue_totals),
+        'issue_details_omitted': sum(issue_totals.values()) - len(issue_details),
+        'eligibility': {'mode': 'audit only', 'region_verified': False, 'settlement_verified': False,
+                        'reason': 'Independent fixture, freshness and shape checks do not establish jurisdiction or settlement.'},
         'elapsed_ms': round((time.perf_counter()-started)*1000, 2),
         'note': 'Schedule, timestamp and market-shape review only. No market settlement, province, liquidity or price equivalence confirmed.'}

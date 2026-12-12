@@ -67,6 +67,11 @@ def summarize(sport, data, now, max_age=600, price_rows=None):
                         continue
                     valid_market = True
                     row['markets'][mk] += 1
+                    # Parse and serialize each market timestamp once, not once per outcome.
+                    updated = _timestamp(market.get('last_update'))
+                    updated_text = updated.isoformat() if updated else None
+                    starts_text = starts.isoformat()
+                    captured_text = now.isoformat()
                     # The documented decimal format is used solely for shape checks.
                     for out in outcomes:
                         price = out.get('price')
@@ -78,21 +83,19 @@ def summarize(sport, data, now, max_age=600, price_rows=None):
                             valid = valid and isinstance(point, (float, int)) and not isinstance(point, bool) and math.isfinite(point)
                         row['outcomes' if valid else 'invalid_outcomes'] += 1
                         if valid and price_rows is not None and len(price_rows) < MAX_AUDIT_ROWS:
-                            updated = _timestamp(market.get('last_update'))
                             price_rows.append({
                                 'sport': sport, 'book': name, 'book_key': key,
                                 'fixture_id': _short_text(fixture.get('id')),
                                 'home_team': _short_text(fixture.get('home_team')),
                                 'away_team': _short_text(fixture.get('away_team')),
-                                'commence_time': starts.isoformat(), 'market': mk,
+                                'commence_time': starts_text, 'market': mk,
                                 'outcome': _short_text(out['name']),
                                 'point': point if mk != 'h2h' else None,
                                 'decimal_price': price,
-                                'last_update': updated.isoformat() if updated else None,
-                                'captured_at': now.isoformat(),
+                                'last_update': updated_text,
+                                'captured_at': captured_text,
                                 'region_status': 'Unverified; audit only',
                             })
-                    updated = _timestamp(market.get('last_update'))
                     if updated is None:
                         row['missing_or_invalid_timestamps'] += 1
                     else:
