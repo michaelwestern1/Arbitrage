@@ -427,6 +427,10 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             observed.setdefault(p, []).extend((r['book'],r['region']) for r in snap['rows'])
         return {'books': directory({'oddsapi':'oddsapi' in scanners, **{p:bool(k) for p,k in coverage.keys.items()}},observed)}
 
+    @app.get('/api/roster/status')
+    def roster_status():
+        return Roster.load(os.environ.get('ARB_ROSTER_PATH') or DEFAULT_PATH).coverage(datetime.now(timezone.utc))
+
     @app.get('/api/coverage/combined')
     def coverage_combined():
         return {'batches': [{'provider':p, **snap} for (p, _, _), snap in list(coverage.batches.items())]}
@@ -440,9 +444,11 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         result = combined_research(list(base.quotes) if base else [], batches,
                                  selected, leagues, chosen_markets,
                                  timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi)
+        roster=Roster.load(os.environ.get('ARB_ROSTER_PATH') or DEFAULT_PATH)
+        result['roster_reference_coverage']=roster.coverage(datetime.now(timezone.utc))
         narrow={m[6:] for m in (chosen_markets or set()) if m.startswith('relay:') and kind(m[6:])}
         if chosen_markets and ('relay_all' in chosen_markets or narrow):
-            extra = analyze_relay(batches, selected, leagues, timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi, market_keys=None if 'relay_all' in chosen_markets else narrow, base=list(base.quotes) if base else [], roster=Roster.load(os.environ.get('ARB_ROSTER_PATH') or DEFAULT_PATH))
+            extra = analyze_relay(batches, selected, leagues, timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi, market_keys=None if 'relay_all' in chosen_markets else narrow, base=list(base.quotes) if base else [], roster=roster)
             result['results'] = sorted(result['results']+extra['results'], key=lambda x:-x['roi_pct'])
             result['comparisons'] = sorted(result['comparisons']+extra['comparisons'], key=lambda x:x['implied_pct'])[:200]
             result['candidate_prices'] += extra['candidate_prices']
