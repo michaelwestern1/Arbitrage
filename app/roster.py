@@ -9,6 +9,9 @@ from urllib.parse import urlparse
 from .combined import norm, team
 
 DEFAULT_PATH = Path(__file__).resolve().parent.parent / 'data' / 'roster_reference.json'
+OPEN_PATH = DEFAULT_PATH.with_name('open_roster_reference.json')
+NFLVERSE_ROOT = 'https://github.com/nflverse/nflverse-data/releases/download/rosters/'
+NFLVERSE_LICENSE = 'https://creativecommons.org/licenses/by/4.0/'
 
 class Roster:
     def __init__(self, records=(), error=None):
@@ -37,6 +40,27 @@ class Roster:
             return cls(payload['players'])
         except (OSError,ValueError,TypeError,KeyError,AttributeError):
             return cls(error='Roster reference unavailable or invalid; player data held for review')
+
+    @staticmethod
+    def open_record(r):
+        import re
+        return (isinstance(r,dict) and r.get('league')=='americanfootball_nfl'
+                and isinstance(r.get('source'),str)
+                and re.fullmatch(re.escape(NFLVERSE_ROOT)+r'roster_[0-9]{4}\.csv',r['source']) is not None
+                and r.get('license')==NFLVERSE_LICENSE
+                and isinstance(r.get('id'),str) and re.fullmatch(r'nflverse:gsis:[0-9]{2}-[0-9]{7}',r['id']) is not None)
+
+    @classmethod
+    def load_open(cls,path=OPEN_PATH):
+        try:
+            payload=json.loads(Path(path).read_text())
+            if not isinstance(payload,dict) or payload.get('schema')!=1 or not isinstance(payload.get('players'),list):
+                raise ValueError('Invalid roster schema')
+            rows=payload['players']
+            if any(not cls.open_record(r) for r in rows): raise ValueError('Unapproved source')
+            return cls(rows)
+        except (OSError,ValueError,TypeError,KeyError,AttributeError):
+            return cls(error='Open roster unavailable or invalid; legacy sources are not used')
 
     def coverage(self,now):
         today=now.astimezone(timezone.utc).date(); groups=defaultdict(list)

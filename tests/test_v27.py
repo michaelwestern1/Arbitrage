@@ -28,7 +28,7 @@ def run(r,roster=None,now=NOW):
     return analyze_relay([dict(provider='oddsrelay',summary={'market':'all'},rows=r)],now=now,roster=roster)
 
 def test_recorded_alias_matches_dated_reference():
-    d=run(rows(),Roster.load(DEFAULT_PATH))
+    d=run(rows(),Roster([ref()]))
     assert d['candidate_prices']==2 and not d['rejection_reasons']
     e=d['comparisons'][0]['roster_reference']
     assert e['name']=='jaime jaquez jr' and e['team']=='milwaukee bucks' and e['observed_on']=='2026-12-11'

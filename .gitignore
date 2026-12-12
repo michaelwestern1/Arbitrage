@@ -6,5 +6,8 @@ __pycache__/
 *.db
 *.db-*
 *.cache.json
+
+# Legacy ESPN reference: do not publish.
 data/roster_reference.json
-data/roster_reference.json
+# Generated open data: review before sharing.
+data/open_roster_reference.json

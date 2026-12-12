@@ -82,8 +82,7 @@ def parse_team(payload, league, slug, team_id, club, now, source, quarantine=Non
                            if isinstance(r,dict) else None for r in refs] if isinstance(refs,list) else []
                 ids = {m.group(1) for m in matches if m is not None}
                 if (quarantine is not None and matches and all(matches)
-                        and known_ids is not None
-                        and (ids<=set(known_ids) or (slug=='nfl' and team_id in ids and len(ids)>1))
+                        and known_ids is not None and ids<=set(known_ids)
                         and ids != {team_id}):
                     key=f'espn:{slug}:{pid}'
                     prior=quarantine.get(key)
@@ -161,21 +160,9 @@ def publish(path, replacements):
         if tmp is not None and tmp.exists(): tmp.unlink()
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--league',choices=(*LEAGUES,'all'),default='nba')
-    p.add_argument('--output',type=Path,default=DEFAULT_PATH)
-    args=p.parse_args(); slugs=list(LEAGUES) if args.league=='all' else [args.league]
-    try:
-        with requests.Session() as session:
-            session.headers['User-Agent']='ArbCanada roster reference import/1.0'
-            replacements={}
-            for slug in slugs:
-                print(f'Checking {slug.upper()} roster references...',flush=True)
-                replacements[slug]=fetch_league(slug,lambda url:get_json(session,url),report=lambda msg:print(msg,flush=True))
-                print(f'{len(replacements[slug])} records retrieved (not published yet)',flush=True)
-        publish(args.output,replacements)
-        print('Roster reference saved:',args.output)
-    except (OSError,ValueError,KeyError,TypeError,AttributeError,requests.RequestException) as exc:
-        p.exit(1,f'Import stopped; existing reference not replaced: {exc}\n')
+    # V31 retires the live ESPN importer. The old parsers above are retained
+    # solely for offline regression tests; the CLI only calls the new source.
+    from .open_roster import main as open_main
+    open_main()
 
 if __name__=='__main__': main()

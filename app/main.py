@@ -25,7 +25,7 @@ from .directory import directory
 from .combined import combined_research
 from .advanced import analyze, market_kind, stamp
 from .relay_advanced import analyze_relay
-from .roster import Roster, DEFAULT_PATH
+from .roster import Roster, OPEN_PATH
 import os
 from .relay_markets import kind
 import re
@@ -429,7 +429,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
 
     @app.get('/api/roster/status')
     def roster_status():
-        return Roster.load(os.environ.get('ARB_ROSTER_PATH') or DEFAULT_PATH).coverage(datetime.now(timezone.utc))
+        return Roster.load_open(os.environ.get('ARB_ROSTER_PATH') or OPEN_PATH).coverage(datetime.now(timezone.utc))
 
     @app.get('/api/coverage/combined')
     def coverage_combined():
@@ -444,7 +444,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         result = combined_research(list(base.quotes) if base else [], batches,
                                  selected, leagues, chosen_markets,
                                  timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi)
-        roster=Roster.load(os.environ.get('ARB_ROSTER_PATH') or DEFAULT_PATH)
+        roster=Roster.load_open(os.environ.get('ARB_ROSTER_PATH') or OPEN_PATH)
         result['roster_reference_coverage']=roster.coverage(datetime.now(timezone.utc))
         narrow={m[6:] for m in (chosen_markets or set()) if m.startswith('relay:') and kind(m[6:])}
         if chosen_markets and ('relay_all' in chosen_markets or narrow):
@@ -514,7 +514,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             c=sc.source.client; c.sports()
             if c.remaining is None or c.remaining-len(keys)<sc.cfg.credit_reserve: raise HTTPException(400, 'Credit reserve would be exceeded')
             data=c.event_odds(sport,event_id,sorted(keys))
-            result=analyze(data,keys,parse_books(books),sc.cfg.max_age_seconds, roster=Roster.load(os.environ.get('ARB_ROSTER_PATH') or DEFAULT_PATH))
+            result=analyze(data,keys,parse_books(books),sc.cfg.max_age_seconds, roster=Roster.load_open(os.environ.get('ARB_ROSTER_PATH') or OPEN_PATH))
             return {**result,'remaining':c.remaining,'fetched_at':datetime.now(timezone.utc).isoformat()}
         except HTTPException: raise
         except Exception: raise HTTPException(502, 'Advanced odds request failed') from None
