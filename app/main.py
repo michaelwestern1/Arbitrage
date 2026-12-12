@@ -436,10 +436,10 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         observed = {}
         if 'oddsapi' in scanners:
             sc = scanners['oddsapi']
-            observed['oddsapi'] = [(n, 'Ontario-labelled' if classify_book(n,'oddsapi')['region']=='ontario' else 'Simulated') for n in {q.book for q in sc.quotes} if classify_book(n,'oddsapi')['region'] in ('ontario','demo')]
+            observed['oddsapi'] = [(q.book, 'Ontario-labelled' if classify_book(q.book,'oddsapi')['region']=='ontario' else 'Simulated', q.updated, q.commence) for q in sc.quotes if classify_book(q.book,'oddsapi')['region'] in ('ontario','demo')]
         for (p, _, _), snap in list(coverage.batches.items()):
-            observed.setdefault(p, []).extend((r['book'],r['region']) for r in snap['rows'])
-        return {'books': directory({'oddsapi':'oddsapi' in scanners, **{p:bool(k) for p,k in coverage.keys.items()}},observed)}
+            observed.setdefault(p, []).extend((r['book'],r['region'],r.get('updated'),r.get('commence')) for r in snap['rows'])
+        return {'books': directory({'oddsapi':'oddsapi' in scanners, **{p:bool(k) for p,k in coverage.keys.items()}},observed,max_age=timedelta(seconds=cfg.max_age_seconds))}
 
     @app.get('/api/roster/status')
     def roster_status():

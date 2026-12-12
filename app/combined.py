@@ -251,7 +251,7 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
                 exclusions['Unmapped league' if mapping!='Conflicting league identifiers' else mapping]+=1; continue
             if (sports is not None and league not in sports) or not allowed(b):
                 exclusions['Outside selected league or sportsbook']+=1; continue
-            if book_id(b) in {'playalberta','playnow','miseojeu','stx','stxca'}:
+            if book_id(b) in {'playalberta','playnow','miseojeu','stx','stxca','unibet'}:
                 exclusions['Other provincial feed']+=1; continue
             if source=='oddsrelay' and r.get('source_region') not in (None,'ca','on'):
                 exclusions['Outside Canadian feed scope']+=1; continue

@@ -29,7 +29,7 @@ def test_all_regulated_sites_listed():
     assert by['thescorebet']['sources']['propline']['configured']
     assert not by['thescorebet']['sources']['propline']['returned']
     assert by['stx']['sources']=={} and by['caesars']['sources']=={}
-    assert not next(b for b in d if b['id']=='unibet')['listed_ontario']
+    assert all(b['id']!='unibet' for b in d) and len(d)==35
 
 @pytest.mark.parametrize('market',['h2h','spreads','totals'])
 def test_valid_standard_shapes(market):

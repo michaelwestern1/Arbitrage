@@ -73,7 +73,7 @@ def review(base, batches, selected=None, sports=None, markets=None,
             if src=='propline':
                 if r.get('book')!=BOOK or r.get('book_key')!=KEY or r.get('region')!=REGION: continue
             elif src=='oddsrelay':
-                if r.get('source_region') not in (None,'ca','on') or book_id(r.get('book','')) in ('playalberta','playnow','miseojeu','stx','stxca'): continue
+                if r.get('source_region') not in (None,'ca','on') or book_id(r.get('book','')) in ('playalberta','playnow','miseojeu','stx','stxca','unibet'): continue
             elif r.get('region')!='Ontario-labelled': continue
             if r.get('subject') or r.get('player_id') or r.get('player_name'): continue
             league,_=resolve_league(r,src,nba)

@@ -102,7 +102,7 @@ def analyze_relay(batches,selected=None,sports=None,max_age=timedelta(minutes=10
             league,_=resolve_league(r,'oddsrelay',nba_fixtures); b=r.get('book',''); bid=book_id(b)
             if not league or (sports is not None and league not in sports) or (selected is not None and bid not in selected): continue
             if k=='subject' and not compatible_player_stat(league,key): reject(r,'Player statistic not classified for league'); continue
-            if not bid or bid in {'playalberta','playnow','miseojeu','stx','stxca'} or r.get('source_region') not in (None,'ca','on'): continue
+            if not bid or bid in {'playalberta','playnow','miseojeu','stx','stxca','unibet'} or r.get('source_region') not in (None,'ca','on'): continue
             start,updated=stamp(r.get('commence')),stamp(r.get('updated'))
             eid=r.get('event_id'); home,away=team(r.get('home'),league),team(r.get('away'),league)
             if not eid or not start or start<=now or not home or not away or home==away or not updated or not timedelta(0)<=now-updated<=max_age:

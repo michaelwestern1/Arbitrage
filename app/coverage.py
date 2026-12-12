@@ -9,7 +9,7 @@ import requests
 from .relay_markets import raw_keys, catalog_keys, kind
 from . import propline
 
-PING_BOOKS = {'fanduel_on':'FanDuel Ontario','ballybet_on':'Bally Bet Ontario','betrivers_on':'BetRivers Ontario','bet99':'BET99','betway':'Betway Ontario','leovegas':'LeoVegas Ontario','proline':'PROLINE+','unibet':'Unibet Ontario'}
+PING_BOOKS = {'fanduel_on':'FanDuel Ontario','ballybet_on':'Bally Bet Ontario','betrivers_on':'BetRivers Ontario','bet99':'BET99','betway':'Betway Ontario','leovegas':'LeoVegas Ontario','proline':'PROLINE+'}
 RELAY_BOOKS = ['Bally Bet US & Canada','BET99','Betano','BetMGM Ontario','BetNova','BetRivers','BetVictor','Betway','bwin Ontario','DAZN Bet','DraftKings Ontario','FanDuel','Neo.bet','NorthStar Bets','Partysports','Play Fallsview','PlayAlberta','PointsBet Ontario','PowerPlay','PROLINE+','Sports Interaction','TonyBet Ontario']
 ODDS_BOOKS = ['BetMGM','BetRivers','Betano','PROLINE+','Sports Interaction','PointsBet','BET99']
 PING_LEAGUES = {'icehockey_nhl':'NHL','basketball_nba':'NBA','americanfootball_nfl':'NFL','baseball_mlb':'MLB','basketball_ncaab':'College basketball','americanfootball_ncaaf':'College football','soccer_epl':'Premier League','soccer_usa_mls':'MLS','soccer_uefa_champs_league':'Champions League','soccer_spain_la_liga':'La Liga','soccer_germany_bundesliga':'Bundesliga','soccer_italy_serie_a':'Serie A','soccer_france_ligue_one':'Ligue 1','tennis_atp':'ATP','tennis_wta':'WTA'}
