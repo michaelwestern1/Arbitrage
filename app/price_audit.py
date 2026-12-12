@@ -4,14 +4,17 @@ from hashlib import sha256
 from threading import Lock
 from datetime import datetime, timedelta, timezone
 from math import isfinite, isclose
-from .combined import team, teams_from_name, convert_outcome, stamp, NHL, OTHER_ALIASES
-from .directory import book_id
+from .combined import team, teams_from_name, convert_outcome, stamp, NHL, OTHER_ALIASES, resolve_league, nba_fixture_index
+from .directory import book_id, ONTARIO_SITES
 from .regions import classify_book
 from .propline import AUDIT_BOOKS, SPORTS, MARKETS
 
 
-def audit(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(minutes=10),now=None,history=None):
+def audit(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(minutes=10),now=None,history=None,source="propline"):
+    if source not in ("propline","oddsrelay"): raise ValueError("Unsupported audit source")
     now=now or datetime.now(timezone.utc)
+    nba_fixtures=nba_fixture_index(base,now) if source=="oddsrelay" else None
+    directory={book_id(n):n for n in ONTARIO_SITES}
     allowed=lambda b: selected is None or book_id(b) in selected
     known={s:set(x.values()) for s,x in OTHER_ALIASES.items()}; known['icehockey_nhl']=set(NHL.values())
     groups=defaultdict(dict); invalid=set(); counts=defaultdict(Counter); fixtures=defaultdict(set)
@@ -20,7 +23,7 @@ def audit(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(
         if not eid or not start or not updated or start.tzinfo is None or updated.tzinfo is None or start<=now or not timedelta(0)<=now-updated<=max_age or isinstance(price,bool) or not isinstance(price,(int,float)) or not isfinite(price) or price<=1: return
         h,a=teams_from_name(name); h,a=team(h,league),team(a,league)
         if h==a or h not in known.get(league,()) or a not in known.get(league,()): return
-        if src=='propline' and (team(row.get('home'),league),team(row.get('away'),league))!=(h,a): return
+        if src==source and (team(row.get('home'),league),team(row.get('away'),league))!=(h,a): return
         o=convert_outcome(row,league,h,a,mk,source=src)
         if not o: return
         side,line=o
@@ -31,16 +34,22 @@ def audit(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(
         bid=book_id(book); key=(src,bid,league,h,a,str(eid),start,mk,line)
         if side in groups[key] and groups[key][side]!=(price,updated): invalid.add(key)
         groups[key][side]=(price,updated)
-        if src=='propline': fixtures[(bid,league)].add((eid,start)); counts[(bid,league)]['rows']+=1
+        if src==source: fixtures[(bid,league)].add((eid,start)); counts[(bid,league)]['rows']+=1
     for q in base:
         if classify_book(q.book,'oddsapi')['region']=='ontario':
             add('oddsapi',q.book,q.sport,q.event_id,q.event_name,q.commence,q.updated,q.market,{'outcome':q.outcome,'point':q.point},q.odds)
     for b in batches:
-        if b.get('provider')!='propline': continue
+        if b.get('provider')!=source: continue
         for r in b.get('rows',[]):
-            if AUDIT_BOOKS.get(r.get('book_key'))!=(r.get('book'),r.get('region')): continue
-            if r.get('sport')!=r.get('competition') or r.get('subject') or r.get('player_id') or r.get('player_name') or r.get('period') is not None or r.get('team') is not None: continue
-            add('propline',r['book'],r['sport'],r.get('event_id'),r.get('event_name',''),stamp(r.get('commence')),stamp(r.get('updated')),r.get('market'),r,r.get('odds'))
+            if r.get('subject') or r.get('player_id') or r.get('player_name') or r.get('period') is not None or r.get('team') is not None: continue
+            if source=='propline':
+                if AUDIT_BOOKS.get(r.get('book_key'))!=(r.get('book'),r.get('region')) or r.get('sport')!=r.get('competition'): continue
+                league=r['sport']; mk=r.get('market')
+            else:
+                if not r.get('book') or book_id(r['book']) not in directory or r.get('source_region') not in ('ca','on'): continue
+                league,_=resolve_league(r,source,nba_fixtures)
+                mk={'handicap':'spreads','over_under':'totals'}.get(r.get('market'),r.get('market'))
+            add(source,r['book'],league,r.get('event_id'),r.get('event_name',''),stamp(r.get('commence')),stamp(r.get('updated')),mk,r,r.get('odds'))
     def complete(k):
         return k not in invalid and set(groups[k])==({'Over','Under'} if k[7]=='totals' else {k[3],k[4]}) and len({v[1] for v in groups[k].values()})==1
     ref=defaultdict(list)
@@ -48,7 +57,7 @@ def audit(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(
         if k[0]=='oddsapi' and complete(k): ref[(k[1:5],k[7:])].append(k)
     prop=defaultdict(list)
     for k in groups:
-        if k[0]=='propline': prop[(k[1:5],k[7:])].append(k)
+        if k[0]==source: prop[(k[1:5],k[7:])].append(k)
     for key,ks in prop.items():
         for k in ks:
             c=counts[k[1:3]]
@@ -66,6 +75,8 @@ def audit(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(
                 # Deduplicate exact observations even when UI polls; retain only hashes and aggregate labels.
                 payload=(k,r,tuple(sorted(groups[k].items())),tuple(sorted(groups[r].items())))
                 history.record(sha256(repr(payload).encode()).hexdigest(),k[1],k[2],equal,now)
+    if source=='oddsrelay':
+        return [dict(book=directory[bid],region='Canadian / ON provider label; verify',league=league,fixtures=len(fixtures[(bid,league)]),**c) for (bid,league),c in sorted(counts.items())]
     return [dict(book=name,region=region,league=league,fixtures=len(fixtures[(book_id(name),league)]),**counts[(book_id(name),league)]) for name,region in AUDIT_BOOKS.values() if allowed(name) for league in SPORTS if sports is None or league in sports]
 
 
@@ -87,5 +98,5 @@ class AuditHistory:
             if selected is not None and book not in selected or leagues is not None and league not in leagues: continue
             key=(book,league); counts[key]['equal' if equal else 'different']+=1
             lo,hi=spans.get(key,(seen,seen)); spans[key]=(min(lo,seen),max(hi,seen))
-        names={book_id(name):name for name,_ in AUDIT_BOOKS.values()}
+        names={book_id(name):name for name in ONTARIO_SITES}; names.update({book_id(name):name for name,_ in AUDIT_BOOKS.values()})
         return [dict(book=names.get(b,b),league=s,equal=c['equal'],different=c['different'],first=spans[(b,s)][0].isoformat(),last=spans[(b,s)][1].isoformat()) for (b,s),c in sorted(counts.items())]

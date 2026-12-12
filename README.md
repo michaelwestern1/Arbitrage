@@ -1,6 +1,6 @@
-# ArbCanada V13
+# ArbCanada V42
 
-Ontario-first sports odds research dashboard. No bets are placed. Live data is supplied by third-party APIs; the results are conditional mathematical comparisons, not guaranteed profits or a guarantee of eligibility.
+Canada-first sports odds research dashboard with separate Ontario-labelled and conditional Canadian results. No bets are placed. Live data is supplied by third-party APIs; the results are conditional mathematical comparisons, not guaranteed profits or a guarantee of eligibility.
 
 ## What's changed
 
@@ -252,3 +252,12 @@ Schedule attribution: nflverse contributors, maintained by Lee Sharpe (https://g
 - NHL/NBA full-game two-way moneyline, half-point spread and total research requires recognized teams, consistent fixture identity, fresh complete book-market pairs and compatible lines. NFL retains its independent nflverse fixture match requirement. No independent NHL/NBA schedule is added in this release.
 - Uniquely matched supplemental-only fixtures can be compared without an Odds API snapshot. Conflicting or ambiguous cross-provider events are not joined. Ontario-labelled results remain separate. Prior strict-mode function behavior remains available to regression tests; the HTTP research endpoint uses Canada-first mode.
 - A theoretical positive result still requires distinct books, matching markets and a positive edge. No odds requests were made during testing. Results are conditional; region, executable price, and settlement equivalence have not been established. No additional provider integrations or manual Ontario confirmation tracking are included.
+
+
+## V42 — Stability and data-quality audit
+
+- Dashboard polling no longer invalidates a slow in-flight automatic refresh. Loading and partial-response states are explicit; Ontario and Canadian research errors are not presented as zero-result successes. The Opportunities view requests the lighter research response, while Market comparison retains full diagnostics. No comparison-eligibility rules changed.
+- The NFL schedule reference is cached atomically on disk and restored after a process restart when still current. A stale or corrupt cache cannot establish eligibility. Live deployments with a configured PropLine key attempt a schedule refresh at startup if needed; this is independent of odds scanning and consumes no odds API credits.
+- The optional `ARB_NFL_SCHEDULE_CACHE` sets the cache location; otherwise the path is derived from `ARB_DB_PATH`. Render's free ephemeral filesystem may be cleared during redeployment or service replacement, so startup refresh remains a fallback rather than a guarantee of persistence. `ARB_NFL_SCHEDULE_AUTO_REFRESH=0` disables the startup refresh. Manual refresh remains available.
+- The Market comparison diagnostics now include same-book OddsRelay CA/ON versus Ontario-labelled price audits, with complete pairs, exact market lines, fixture and timestamp checks, and equal/different displayed prices. Audit observations are deduplicated and remain in process memory; they reset on restart. Neither equality nor the audit establishes region, settlement equivalence, or availability.
+- Tested offline with 734 passing tests, including browser regression coverage for a slow dashboard refresh. No live odds were fetched in development. No new paid provider integrations or required environment variables.

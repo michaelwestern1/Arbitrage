@@ -7,6 +7,9 @@ import io
 import json
 import re
 import threading
+import os
+import tempfile
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from collections import defaultdict, Counter
@@ -70,14 +73,60 @@ def fetch(now):
 
 
 class FixtureReference:
-    def __init__(self):
+    def __init__(self, cache_path=None):
+        self.cache_path=Path(cache_path) if cache_path else None
         self.snapshot=None
         self.lock=threading.Lock()
+        self.cache_state='disabled' if self.cache_path is None else 'not loaded'
+        self._load_cache()
+
+    def _load_cache(self):
+        if self.cache_path is None or not self.cache_path.exists(): return
+        try:
+            if self.cache_path.stat().st_size>1_000_000: raise ValueError('oversized cache')
+            d=json.loads(self.cache_path.read_text())
+            if d['version']!=1 or d['source']!=URL: raise ValueError('unexpected cache format')
+            checked,updated=stamp(d['checked_at']),stamp(d['source_updated_at'])
+            if not checked or not updated or not timedelta(0)<=checked-updated<=MAX_AGE: raise ValueError('invalid timestamps')
+            if type(d['skipped']) is not int or d['skipped']<0: raise ValueError('invalid count')
+            rows=d['records']; known=set(CLUBS.values()); records={}
+            if not isinstance(rows,dict) or len(rows)>500: raise ValueError('invalid records')
+            for eid,(h,a,raw_start) in rows.items():
+                start=stamp(raw_start)
+                if not eid or h not in known or a not in known or h==a or not start or not checked<start<=checked+timedelta(days=14): raise ValueError('invalid fixture')
+                records[eid]=(h,a,start)
+            self.snapshot={'checked_at':checked,'source_updated_at':updated,'skipped':d['skipped'],'records':records}
+            self.cache_state='restored'
+        except (OSError,ValueError,TypeError,KeyError,AttributeError):
+            self.cache_state='invalid; refresh required'
+
+    def _save_cache(self, snapshot):
+        if self.cache_path is None: return
+        name=None
+        try:
+            self.cache_path.parent.mkdir(parents=True,exist_ok=True)
+            data={'version':1,'source':URL,'checked_at':snapshot['checked_at'].isoformat(),'source_updated_at':snapshot['source_updated_at'].isoformat(),'skipped':snapshot['skipped'],'records':{k:[h,a,t.isoformat()] for k,(h,a,t) in snapshot['records'].items()}}
+            with tempfile.NamedTemporaryFile(mode='w',dir=self.cache_path.parent,delete=False) as f:
+                name=f.name; json.dump(data,f); f.flush(); os.fsync(f.fileno())
+            os.replace(name,self.cache_path); self.cache_state='saved'
+        except OSError:
+            self.cache_state='write failed; memory only'
+        finally:
+            if name and os.path.exists(name):
+                try: os.unlink(name)
+                except OSError: pass
+
+    def refresh_if_needed(self):
+        if self.status()['state']=='current': return
+        try: self.refresh()
+        except Exception: pass  # retain any old snapshot; status continues to report stale or not loaded
+
     def refresh(self,now=None):
         now=now or datetime.now(timezone.utc)
         if not self.lock.acquire(False): raise ValueError('Schedule check already running')
         try:
             self.snapshot=fetch(now)
+            self._save_cache(self.snapshot)
             return self.status(now)
         finally: self.lock.release()
     def status(self,now=None):
@@ -89,7 +138,7 @@ class FixtureReference:
                 'fixtures':sum(r[2]>now for r in s['records'].values()) if valid else 0,
                 'checked_at':s['checked_at'].isoformat() if s else None,
                 'source_updated_at':s['source_updated_at'].isoformat() if s else None,
-                'skipped':s['skipped'] if s else 0,'source':URL,'attribution':ATTRIBUTION}
+                'skipped':s['skipped'] if s else 0,'cache_state':self.cache_state,'source':URL,'attribution':ATTRIBUTION}
     def evaluate(self,batches,now=None):
         """Return public counts plus exact fixture identities for this evaluation."""
         now=now or datetime.now(timezone.utc)

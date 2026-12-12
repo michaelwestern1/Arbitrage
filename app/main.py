@@ -266,6 +266,8 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
     roster_refresh = RosterRefresh(roster_path, enabled=(cfg.mode == "live" and source is None
         and provider_sources is None and start_scheduler and os.environ.get("ARB_ROSTER_AUTO_REFRESH") == "1"))
 
+    fixture_reference = FixtureReference(os.environ.get("ARB_NFL_SCHEDULE_CACHE") or cfg.db_path + ".nfl.cache.json")
+
     def roster_coverage(roster=None):
         roster = roster if roster is not None else Roster.load_open(roster_path)
         return {**roster.coverage(datetime.now(timezone.utc)), "refresh": roster_refresh.status()}
@@ -292,12 +294,15 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         if roster_refresh.enabled:
             refresh_worker = threading.Thread(target=roster_refresh.run, args=(stop,), daemon=True)
             refresh_worker.start()
+        if (cfg.mode == 'live' and source is None and provider_sources is None and start_scheduler
+                and os.environ.get('PROPLINE_API_KEY') and os.environ.get('ARB_NFL_SCHEDULE_AUTO_REFRESH','1')=='1'):
+            threading.Thread(target=fixture_reference.refresh_if_needed,daemon=True).start()
         try:
             yield
         finally:
             stop.set()
 
-    app = FastAPI(title="ArbCanada V33", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V42", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -429,7 +434,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
 
     coverage = Coverage()
     audit_history = AuditHistory()
-    fixture_reference = FixtureReference()
+    relay_audit_history = AuditHistory()
 
     @app.get('/api/coverage')
     def coverage_status():
@@ -455,7 +460,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
 
     @app.get('/api/research/comparison')
     def research_comparison(books: Optional[str] = None, sports: Optional[str] = None,
-                            markets: Optional[str] = None, min_roi: float = Query(0, ge=0)):
+                            markets: Optional[str] = None, min_roi: float = Query(0, ge=0), detail: bool = True):
         base = scanners.get('oddsapi')
         batches = [{'provider':p, **snap} for (p, _, _), snap in list(coverage.batches.items())]
         selected, leagues, chosen_markets = parse_books(books), parse_books(sports), parse_books(markets)
@@ -464,9 +469,12 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         result = combined_research(list(base.quotes) if base else [], batches,
                                  selected, leagues, chosen_markets,
                                  timedelta(seconds=cfg.max_age_seconds), now=now, min_roi=min_roi, nfl_matches=nfl_matches, canada_first=True)
-        result['propline_review']=propline_review(list(base.quotes) if base else [], batches, selected, leagues, chosen_markets, timedelta(seconds=cfg.max_age_seconds), now=now, nfl_matches=nfl_matches, canada_first=True)
-        result['propline_price_audit']=propline_price_audit(list(base.quotes) if base else [],batches,selected,leagues,chosen_markets,timedelta(seconds=cfg.max_age_seconds),history=audit_history)
-        result['propline_audit_history']=audit_history.summary(selected,leagues)
+        if detail:
+            result['propline_review']=propline_review(list(base.quotes) if base else [], batches, selected, leagues, chosen_markets, timedelta(seconds=cfg.max_age_seconds), now=now, nfl_matches=nfl_matches, canada_first=True)
+            result['propline_price_audit']=propline_price_audit(list(base.quotes) if base else [],batches,selected,leagues,chosen_markets,timedelta(seconds=cfg.max_age_seconds),history=audit_history)
+            result['propline_audit_history']=audit_history.summary(selected,leagues)
+            result['oddsrelay_price_audit']=propline_price_audit(list(base.quotes) if base else [],batches,selected,leagues,chosen_markets,timedelta(seconds=cfg.max_age_seconds),now=now,history=relay_audit_history,source='oddsrelay')
+            result['oddsrelay_audit_history']=relay_audit_history.summary(selected,leagues)
         result['nfl_fixture_reference']=nfl_status
         roster=Roster.load_open(roster_path)
         result['roster_reference_coverage']=roster_coverage(roster)
