@@ -11,7 +11,7 @@ import unicodedata
 from arbcanada.engine import Quote, find_arbs, market_views
 from .directory import book_id
 from .regions import classify_book
-from .propline import BOOK as PROP_BOOK, KEY as PROP_KEY, REGION as PROP_REGION
+from .propline import BOOK as PROP_BOOK, KEY as PROP_KEY, REGION as PROP_REGION, AUDIT_BOOKS, CANADIAN_KEYS
 
 LEAGUES = {
  'ice_hockey_nhl':'icehockey_nhl', 'icehockey_nhl':'icehockey_nhl',
@@ -218,14 +218,14 @@ def convert_outcome(r,league,home,away,market,source=None):
     if t not in (home,away): return None
     return t,p
 
-def combined_research(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(minutes=10),now=None,min_roi=0,nfl_matches=None):
+def combined_research(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(minutes=10),now=None,min_roi=0,nfl_matches=None,canada_first=False):
     now=now or datetime.now(timezone.utc)
     allowed=lambda b: selected is None or book_id(b) in selected
     # Lazy import avoids a cycle: the review uses these normalization helpers.
     from .propline_review import review
     prop_eligible=set()
     if any(b.get('provider')=='propline' for b in batches):
-        review(base,batches,selected,sports,markets,max_age,now,eligible=prop_eligible,nfl_matches=nfl_matches)
+        review(base,batches,selected,sports,markets,max_age,now,eligible=prop_eligible,nfl_matches=nfl_matches,canada_first=canada_first)
     groups={}; rejected=0; reasons=Counter(); exclusions=Counter(); reject_counts=Counter(); reject_samples=defaultdict(list)
     league_diagnostics=Counter(); nba_fixtures=nba_fixture_index(base,now)
     def add_event(source,eid,league,h,a,start,name):
@@ -251,8 +251,11 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
         for r in batch['rows']:
             b=r.get('book',''); region=r.get('region','')
             if source=='propline':
-                if (b!=PROP_BOOK or r.get('book_key')!=PROP_KEY or region!=PROP_REGION
-                    or r.get('sport') not in ('icehockey_nhl','americanfootball_nfl') or r.get('competition')!=r.get('sport')
+                key=r.get('book_key')
+                board_ok=(key in CANADIAN_KEYS and (b,region)==AUDIT_BOOKS[key]) if canada_first else (b==PROP_BOOK and key==PROP_KEY and region==PROP_REGION)
+                leagues_ok=('icehockey_nhl','basketball_nba','americanfootball_nfl') if canada_first else ('icehockey_nhl','americanfootball_nfl')
+                if (not board_ok
+                    or r.get('sport') not in leagues_ok or r.get('competition')!=r.get('sport')
                     or r.get('subject') or r.get('player_id') or r.get('player_name')
                     or r.get('period') is not None or r.get('team') is not None):
                     exclusions['PropLine board or league outside eligible scope']+=1; continue
@@ -290,8 +293,9 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
                     exclusions['PropLine NFL fixture lacks current independent match']+=1; continue
                 side,line=po
                 if mk=='spreads' and side==pa and line is not None: line=-line
-                if (league,str(eid),mk,line,side,updated,r['odds']) not in prop_eligible:
-                    exclusions['PropLine no complete matching Ontario-labelled shape']+=1; continue
+                elig_key=(league,str(eid),book_id(b),mk,line,side,updated,r['odds']) if canada_first else (league,str(eid),mk,line,side,updated,r['odds'])
+                if elig_key not in prop_eligible:
+                    exclusions['PropLine incomplete, conflicting or ambiguous Canadian market' if canada_first else 'PropLine no complete matching Ontario-labelled shape']+=1; continue
             g=add_event(source,eid,league,h,a,start,r.get('event_name',''))
             if not g: rejected+=1; reasons['Invalid, conflicting or started event']+=1; continue
             o=convert_outcome(r,league,team(h,league),team(a,league),mk,source=source)
@@ -319,7 +323,25 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
                 if len(near)==1 and near[0] is b and len(same_source)==1 and x['ordered_teams']==b['ordered_teams']:
                     attach.append(x);used.add(x['key']);matched+=1
             if attach: pools.append([b]+attach)
-        pools.extend([x] for x in extras if x['key'] not in used and x['key'][0]!='propline')
+        if canada_first:
+            remaining=[x for x in extras if x['key'] not in used]
+            # Join supplemental-only fixtures only when every member has exactly
+            # one event per source, matching orientation and pairwise kickoff tolerance.
+            # Avoid attaching events that have an ambiguous base match.
+            while remaining:
+                x=remaining.pop(0)
+                near=[y for y in remaining if y['ordered_teams']==x['ordered_teams'] and abs(y['start']-x['start'])<=timedelta(minutes=10)]
+                group=[x]+near
+                source_counts=Counter(y['key'][0] for y in group)
+                unique=all(v==1 for v in source_counts.values()) and max(y['start'] for y in group)-min(y['start'] for y in group)<=timedelta(minutes=10)
+                # Require mutually unique neighborhoods, including already-used events.
+                unique=unique and all(not any(z not in group and abs(z['start']-y['start'])<=timedelta(minutes=10) for z in same) for y in group)
+                if unique and len(group)>1:
+                    pools.append(group); matched+=len(group)-1
+                    remaining=[y for y in remaining if y not in near]
+                else: pools.append([x])
+        else:
+            pools.extend([x] for x in extras if x['key'] not in used and x['key'][0]!='propline')
     results=[]; comparisons=0; views=[]; usable_books=set(); usable_sources=Counter(); coverage=defaultdict(lambda: {'prices':0,'events':set(),'books':set()})
     for pool in pools:
         anchor=pool[0]; league,(home,away)=anchor['signature']; event_id='research:'+str(anchor['key']); start=min(g['start'] for g in pool)

@@ -11,11 +11,13 @@ BOOK='theScore Bet'
 KEY='thescorebet'
 REGION='Provider-described Ontario board; settlement unverified'
 MARKETS={'h2h','spreads','totals'}
+# Provider-described Canada/ON only; never infer region from a brand name.
+CANADIAN_KEYS={KEY,'bet99','tonybet'}
 # Exact documented keys only. International or foreign boards are never eligible.
 AUDIT_BOOKS={
     KEY:(BOOK,REGION),
-    'bet99':('Bet99','Canadian board; province unverified; audit only'),
-    'tonybet':('TonyBet','Canadian board; province unverified; audit only'),
+    'bet99':('Bet99','Canadian board; province and settlement unverified'),
+    'tonybet':('TonyBet','Canadian board; province and settlement unverified'),
     'sport888':('888 Sport','Region unverified; audit only'),
     'ballybet':('Bally Bet','Region unverified; audit only'),
     'draftkings':('DraftKings','US catalogue; audit only'),

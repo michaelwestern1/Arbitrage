@@ -8,11 +8,11 @@ from .combined import (NHL, OTHER_ALIASES, team, stamp, teams_from_name,
                        convert_outcome, resolve_league, nba_fixture_index)
 from .directory import book_id
 from .regions import classify_book
-from .propline import SPORTS, MARKETS, BOOK, KEY, REGION
+from .propline import SPORTS, MARKETS, BOOK, KEY, REGION, AUDIT_BOOKS, CANADIAN_KEYS
 
 
 def review(base, batches, selected=None, sports=None, markets=None,
-           max_age=timedelta(minutes=10), now=None, eligible=None, nfl_matches=None):
+           max_age=timedelta(minutes=10), now=None, eligible=None, nfl_matches=None, canada_first=False):
     now = now or datetime.now(timezone.utc)
     allowed = lambda b: selected is None or book_id(b) in selected
     known = {s: set(a.values()) for s, a in OTHER_ALIASES.items()}
@@ -71,7 +71,11 @@ def review(base, batches, selected=None, sports=None, markets=None,
         if src not in ('propline','oddsrelay','pingodds'): continue
         for r in batch.get('rows',[]):
             if src=='propline':
-                if r.get('book')!=BOOK or r.get('book_key')!=KEY or r.get('region')!=REGION: continue
+                if canada_first:
+                    key=r.get('book_key')
+                    if key not in CANADIAN_KEYS or (r.get('book'),r.get('region'))!=AUDIT_BOOKS[key]: continue
+                    if r.get('competition')!=r.get('sport') or r.get('period') is not None or r.get('team') is not None: continue
+                elif r.get('book')!=BOOK or r.get('book_key')!=KEY or r.get('region')!=REGION: continue
             elif src=='oddsrelay':
                 if r.get('source_region') not in (None,'ca','on') or book_id(r.get('book','')) in ('playalberta','playnow','miseojeu','stx','stxca','unibet'): continue
             elif r.get('region')!='Ontario-labelled': continue
@@ -113,8 +117,23 @@ def review(base, batches, selected=None, sports=None, markets=None,
                 # NHL or independently matched NFL, with a complete Ontario-labelled
                 # reference market. This is format compatibility, not settlement proof.
                 nfl_verified = k[1]=='americanfootball_nfl' and (k[2], *g['sig'][1:], g['start']) in (nfl_matches or set())
-                if eligible is not None and src=='oddsapi' and (k[1]=='icehockey_nhl' or nfl_verified):
+                if not canada_first and eligible is not None and src=='oddsapi' and (k[1]=='icehockey_nhl' or nfl_verified):
                     sides=g['shapes'][(book_id(BOOK),mk,line)]
                     for side,(updated,price) in sides.items():
                         eligible.add((k[1],k[2],mk,line,side,updated,price))
-    return {'leagues':[dict(league=s,**dict(c)) for s,c in sorted(counts.items())], 'rejections':dict(rejected), 'settlement':'Not verified across feeds; eligible NHL and independently matched NFL shapes may enter conditional research only'}
+    if canada_first and eligible is not None:
+        # A complete book/market/line is required, but a duplicate Ontario quote is not.
+        # Reject duplicate event IDs for the same ordered fixture and near kickoff.
+        props=[(k,g) for k,g in good.items() if k[0]=='propline']
+        for k,g in props:
+            league,h,a=g['sig']
+            if league not in ('icehockey_nhl','basketball_nba','americanfootball_nfl'): continue
+            if league=='americanfootball_nfl' and (k[2],h,a,g['start']) not in (nfl_matches or set()): continue
+            if any(pk!=k and pg['sig']==g['sig'] and abs(pg['start']-g['start'])<=timedelta(minutes=10) for pk,pg in props):
+                rejected['Ambiguous PropLine fixture identity']+=1; continue
+            for (bid,mk,line),sides in g['shapes'].items():
+                expected={'Over','Under'} if mk=='totals' else {h,a}
+                if (bid,mk,line) in g['conflicts'] or set(sides)!=expected or len({v[0] for v in sides.values()})!=1: continue
+                for side,(updated,price) in sides.items():
+                    eligible.add((league,k[2],bid,mk,line,side,updated,price))
+    return {'leagues':[dict(league=s,**dict(c)) for s,c in sorted(counts.items())], 'rejections':dict(rejected), 'settlement':('Canadian-described NHL/NBA and independently matched NFL complete markets; province and settlement unverified' if canada_first else 'Not verified across feeds; eligible NHL and independently matched NFL shapes may enter conditional research only')}

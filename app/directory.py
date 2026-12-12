@@ -2,7 +2,7 @@
 import re
 from datetime import datetime, timedelta, timezone
 from .coverage import ODDS_BOOKS, RELAY_BOOKS, PING_BOOKS
-from .propline import BOOK as PROPLINE_BOOK, AUDIT_BOOKS
+from .propline import BOOK as PROPLINE_BOOK, AUDIT_BOOKS, CANADIAN_KEYS
 
 
 def book_id(name):
@@ -64,7 +64,7 @@ def directory(configured, observed, now=None, max_age=timedelta(minutes=10)):
     for key,(name,region) in AUDIT_BOOKS.items():
         if name!=PROPLINE_BOOK and configured.get('propline'):
             add(name,'propline',region=region)
-            result[book_id(name)]['sources']['propline']['audit_only']=True
+            result[book_id(name)]['sources']['propline']['audit_only']=key not in CANADIAN_KEYS
     for p,rows in observed.items():
         for observation in rows: add(observation[0],p,True,*observation[1:])
     return sorted(result.values(),key=lambda x:x['name'].lower())

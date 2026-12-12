@@ -463,8 +463,8 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         nfl_status, nfl_matches = fixture_reference.evaluate(batches, now)
         result = combined_research(list(base.quotes) if base else [], batches,
                                  selected, leagues, chosen_markets,
-                                 timedelta(seconds=cfg.max_age_seconds), now=now, min_roi=min_roi, nfl_matches=nfl_matches)
-        result['propline_review']=propline_review(list(base.quotes) if base else [], batches, selected, leagues, chosen_markets, timedelta(seconds=cfg.max_age_seconds))
+                                 timedelta(seconds=cfg.max_age_seconds), now=now, min_roi=min_roi, nfl_matches=nfl_matches, canada_first=True)
+        result['propline_review']=propline_review(list(base.quotes) if base else [], batches, selected, leagues, chosen_markets, timedelta(seconds=cfg.max_age_seconds), now=now, nfl_matches=nfl_matches, canada_first=True)
         result['propline_price_audit']=propline_price_audit(list(base.quotes) if base else [],batches,selected,leagues,chosen_markets,timedelta(seconds=cfg.max_age_seconds),history=audit_history)
         result['propline_audit_history']=audit_history.summary(selected,leagues)
         result['nfl_fixture_reference']=nfl_status
