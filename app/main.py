@@ -32,6 +32,7 @@ from .relay_advanced import analyze_relay
 from .roster import Roster, OPEN_PATH
 from .roster_refresh import RosterRefresh
 from .fixture_reference import FixtureReference
+from .league_reference import LeagueReference, NBA, NHL
 import os
 from .relay_markets import kind
 import re
@@ -272,6 +273,8 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
 
     fixture_reference = FixtureReference(os.environ.get("ARB_NFL_SCHEDULE_CACHE") or cfg.db_path + ".nfl.cache.json")
 
+    league_reference = LeagueReference()
+
     def roster_coverage(roster=None):
         roster = roster if roster is not None else Roster.load_open(roster_path)
         return {**roster.coverage(datetime.now(timezone.utc)), "refresh": roster_refresh.status()}
@@ -306,7 +309,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         finally:
             stop.set()
 
-    app = FastAPI(title="ArbCanada V44", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V45", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -493,6 +496,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             calculation_cache.put(key, refs, now, next_boundary(base_quotes,batches,now,max_age), (result,reviewed))
         core_seconds = perf_counter()-started
         if detail:
+            result['league_fixture_reference']=league_reference.review(base_quotes,batches,now)
             result['propline_review']=reviewed
             result['propline_price_audit']=propline_price_audit(base_quotes,batches,selected,leagues,chosen_markets,max_age,now=now,history=audit_history)
             result['propline_audit_history']=audit_history.summary(selected,leagues)
@@ -587,6 +591,13 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
     def coverage_markets():
         try: return {'markets':coverage.market_catalog()}
         except Exception: raise HTTPException(502, 'OddsRelay market catalogue unavailable') from None
+
+    @app.post('/api/reference/league/{league}/schedule')
+    def refresh_league_schedule(league: str):
+        target={'nba':NBA,'nhl':NHL}.get(league)
+        if not target: raise HTTPException(404,'Unsupported league')
+        try: return league_reference.refresh(target)
+        except Exception: raise HTTPException(502,'Schedule reference unavailable or invalid; no eligibility changed') from None
 
     @app.post('/api/reference/nfl/schedule')
     def refresh_nfl_schedule():

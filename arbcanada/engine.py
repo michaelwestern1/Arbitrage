@@ -162,3 +162,12 @@ def market_views(quotes: list[Quote], max_age: timedelta | None = timedelta(minu
     views = [MarketView(c, implied_sum([p.odds for p in c]))
              for c in _candidates(quotes, now, max_age, exclude_started)]
     return sorted(views, key=lambda v: v.implied)
+
+
+def analyze_markets(quotes, total_stake=100.0, min_roi_pct=0.0, max_age=timedelta(minutes=5), now=None, exclude_started=True):
+    """Compute both views and results from a single candidate enumeration."""
+    now = now or datetime.now(timezone.utc)
+    candidates = _candidates(quotes, now, max_age, exclude_started)
+    views = [MarketView(c, implied_sum([p.odds for p in c])) for c in candidates]
+    arbs = [a for c in candidates if (a := _build(c, total_stake)) and a.roi_pct >= min_roi_pct]
+    return sorted(views, key=lambda v:v.implied), sorted(arbs, key=lambda a:a.roi_pct, reverse=True)

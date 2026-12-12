@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import re
 import math
 import unicodedata
-from arbcanada.engine import Quote, find_arbs, market_views
+from arbcanada.engine import Quote, analyze_markets
 from .directory import book_id
 from .regions import classify_book
 from .propline import BOOK as PROP_BOOK, KEY as PROP_KEY, REGION as PROP_REGION, AUDIT_BOOKS, CANADIAN_KEYS
@@ -356,7 +356,7 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
                 else: pools.append([x])
         else:
             pools.extend([x] for x in extras if x['key'] not in used and x['key'][0]!='propline')
-    results=[]; comparisons=0; views=[]; usable_books=set(); usable_sources=Counter(); coverage=defaultdict(lambda: {'prices':0,'events':set(),'books':set()})
+    results=[]; comparisons=0; views=[]; usable_books=set(); usable_sources=Counter(); book_coverage=defaultdict(lambda: {"prices":0,"events":set()}); coverage=defaultdict(lambda: {'prices':0,'events':set(),'books':set()})
     for pool in pools:
         anchor=pool[0]; league,(home,away)=anchor['signature']; event_id='research:'+str(anchor['key']); start=min(g['start'] for g in pool)
         # Require a complete market at each source/book before combining. Keep sources separate until this step.
@@ -399,18 +399,20 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
             src,region,name=metadata[(q.book,q.market,q.outcome,q.point)]
             usable_books.add(q.book); usable_sources[src]+=1
             c=coverage[(league,q.market)]; c['prices']+=1; c['events'].add(event_id); c['books'].add(q.book)
-        for v in market_views(quotes,max_age,now):
+            bc=book_coverage[(q.book,src,league,q.market)]; bc['prices']+=1; bc['events'].add(event_id)
+        market_rows, arb_rows=analyze_markets(quotes,100,min_roi,max_age,now)
+        for v in market_rows:
             legs=[]
             for q in v.picks:
                 src,region,name=metadata[(q.book,q.market,q.outcome,q.point)]
                 legs.append(dict(outcome=q.outcome,book=name,odds=q.odds,point=q.point,provider=src,region=region,updated=q.updated.isoformat()))
             if all(l['provider']=='oddsapi' for l in legs): continue
             views.append(dict(event_id=event_id,event_name=anchor['name'],sport=league,market=v.picks[0].market,commence=start.isoformat(),implied_pct=round(v.implied*100,4),legs=legs))
-        for arb in find_arbs(quotes,100,min_roi,max_age,now):
+        for arb in arb_rows:
             legs=[]
             for l in arb.legs:
                 src,region,name=metadata[(l.book,arb.market,l.outcome,l.point)]
                 legs.append(dict(outcome=l.outcome if l.outcome in ('Draw','Over','Under') else l.outcome.title(),book=name,odds=l.odds,point=l.point,updated=l.updated.isoformat(),provider=src,region=region))
             if all(l['provider']=='oddsapi' for l in legs): continue
             results.append(dict(event_id=arb.event_id,event_name=arb.event_name,sport=arb.sport,market=arb.market,point=arb.point,commence=start.isoformat(),roi_pct=arb.roi_pct,oldest_quote=arb.oldest_quote.isoformat(),legs=legs,scope='Canadian research — settlement and province not verified'))
-    return {'results':sorted(results,key=lambda x:-x['roi_pct']),'matched_events':matched,'candidate_prices':comparisons,'rejected_prices':rejected, 'rejection_reasons':dict(reasons), 'other_exclusions':dict(exclusions), 'usable_books':sorted(usable_books), 'usable_prices_by_source':dict(usable_sources), 'coverage':[dict(sport=s,market=m,prices=c['prices'],events=len(c['events']),books=len(c['books'])) for (s,m),c in sorted(coverage.items())], 'comparisons':sorted(views,key=lambda x:x['implied_pct'])[:200], 'comparison_count':len(views), 'league_mapping_diagnostics':[dict(provider=p,sport_key=s,competition_key=c,league=l,status=reason,count=n) for (p,s,c,l,reason),n in league_diagnostics.most_common(100)], 'outcome_rejections_by_book_market':[dict(provider=p,market=m,book=b,count=n) for (p,m,b),n in reject_counts.most_common()], 'outcome_rejection_samples':[sample for mk in sorted(reject_samples) for sample in reject_samples[mk]]}
+    return {'results':sorted(results,key=lambda x:-x['roi_pct']),'matched_events':matched,'candidate_prices':comparisons,'rejected_prices':rejected, 'rejection_reasons':dict(reasons), 'other_exclusions':dict(exclusions), 'usable_books':sorted(usable_books), 'usable_prices_by_source':dict(usable_sources), 'coverage':[dict(sport=s,market=m,prices=c['prices'],events=len(c['events']),books=len(c['books'])) for (s,m),c in sorted(coverage.items())], 'comparisons':sorted(views,key=lambda x:x['implied_pct'])[:200], 'comparison_count':len(views), 'book_market_coverage':[dict(book=b,provider=p,sport=s,market=m,prices=c['prices'],events=len(c['events'])) for (b,p,s,m),c in sorted(book_coverage.items())], 'league_mapping_diagnostics':[dict(provider=p,sport_key=s,competition_key=c,league=l,status=reason,count=n) for (p,s,c,l,reason),n in league_diagnostics.most_common(100)], 'outcome_rejections_by_book_market':[dict(provider=p,market=m,book=b,count=n) for (p,m,b),n in reject_counts.most_common()], 'outcome_rejection_samples':[sample for mk in sorted(reject_samples) for sample in reject_samples[mk]]}
