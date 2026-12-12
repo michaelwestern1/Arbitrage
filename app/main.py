@@ -29,6 +29,7 @@ from .advanced import analyze, market_kind, stamp
 from .relay_advanced import analyze_relay
 from .roster import Roster, OPEN_PATH
 from .roster_refresh import RosterRefresh
+from .fixture_reference import FixtureReference
 import os
 from .relay_markets import kind
 import re
@@ -428,6 +429,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
 
     coverage = Coverage()
     audit_history = AuditHistory()
+    fixture_reference = FixtureReference()
 
     @app.get('/api/coverage')
     def coverage_status():
@@ -463,6 +465,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         result['propline_review']=propline_review(list(base.quotes) if base else [], batches, selected, leagues, chosen_markets, timedelta(seconds=cfg.max_age_seconds))
         result['propline_price_audit']=propline_price_audit(list(base.quotes) if base else [],batches,selected,leagues,chosen_markets,timedelta(seconds=cfg.max_age_seconds),history=audit_history)
         result['propline_audit_history']=audit_history.summary(selected,leagues)
+        result['nfl_fixture_reference']=fixture_reference.review(batches)
         roster=Roster.load_open(roster_path)
         result['roster_reference_coverage']=roster_coverage(roster)
         narrow={m[6:] for m in (chosen_markets or set()) if m.startswith('relay:') and kind(m[6:])}
@@ -548,6 +551,11 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
     def coverage_markets():
         try: return {'markets':coverage.market_catalog()}
         except Exception: raise HTTPException(502, 'OddsRelay market catalogue unavailable') from None
+
+    @app.post('/api/reference/nfl/schedule')
+    def refresh_nfl_schedule():
+        try: return fixture_reference.refresh()
+        except Exception: raise HTTPException(502,'NFL schedule reference unavailable, stale, or invalid; no eligibility changed') from None
 
     @app.post('/api/coverage/propline/catalog')
     def propline_catalog(sport: str):

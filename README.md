@@ -230,3 +230,11 @@ The Market comparison page has a **PropLine same-book Ontario price audit** tabl
 - Same-book audit observations retain up to 10,000 distinct quote-pair fingerprints with aggregate labels in process memory; polling identical inputs does not add another observation. Restarts reset the history; observations are not independent samples and cannot verify regional equivalence. History spans all audited markets, not only current market filters.
 - Added offline NBA/NFL/MLB fixture and standard-market shape tests. Only previously live-tested theScore Bet NHL standard markets remain eligible for conditional research; other PropLine boards/leagues stay audit-only. No additional books or live coverage were verified in this release. BetVictor's PropLine feed is described as UK in its documentation.
 - All scans remain on demand; existing budget checks and directory remain unchanged. No new keys or Render settings needed. No live API requests made during development.
+
+## V39 — Cross-league coverage and independent NFL fixture QA
+
+The **Check all four PropLine leagues** button requests NHL, NBA, NFL and MLB coverage (up to four requests), without fetching odds or using other providers' credits. Results remain visible across league filter changes. A catalogue absence is specific to that provider, league and coverage window.
+
+**Refresh independent NFL schedule** retrieves the nflverse schedule release, checks the asset metadata, SHA-256, size and age, converts Eastern kickoff times to UTC, and retains only upcoming fixture identities for the next 14 days. The reference is in memory and expires after 24 hours or when the upstream asset is over three days old. This checks theScore Bet's stored NFL fixtures without requiring a new odds reference scan. It does not establish price accuracy, regional equivalence, settlement compatibility or enable new comparison markets. No automatic requests, no new API key. Existing NHL comparison rules are unchanged. NBA/NHL independent schedules remain unavailable pending an appropriate source.
+
+Schedule attribution: nflverse contributors, maintained by Lee Sharpe (https://github.com/nflverse/nfldata), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); https://github.com/nflverse/nflverse-data/releases/tag/schedules. ArbCanada filters and normalizes only fixture metadata.
