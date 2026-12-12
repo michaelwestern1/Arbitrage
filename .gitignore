@@ -6,3 +6,4 @@ __pycache__/
 *.db
 *.db-*
 *.cache.json
+data/roster_reference.json
