@@ -41,7 +41,11 @@ def test_manual_only_quota_guard_and_report(tmp_path, monkeypatch):
         assert 'private_test_key' not in r.text
         assert c.post('/api/oddslink/validation',headers={'X-Arb-Request':'1'}).status_code==429
         assert len(calls)==4
-        assert c.get('/api/oddslink/validation').json()['report']==r.json()
+        reopened = c.get('/api/oddslink/validation').json()['report']
+        original = r.json()
+        assert reopened.pop('fixture_review')['mode'] == 'audit only'
+        assert original.pop('fixture_review')['mode'] == 'audit only'
+        assert reopened == original
 
 
 def test_insufficient_allowance_and_failure_stop(monkeypatch):

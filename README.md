@@ -326,3 +326,9 @@ Coverage research (2026-12-12, catalogue claims only): Betstamp advertises a Tit
 
 ## V53: Betinia DK sample
 Set ODDSPAPI_AUDIT_API_KEY for the separate manual audit. This does not enable the existing global OddsPapi scanner. Sample at most two upcoming NHL moneyline fixtures; never mix with Canadian data. No retries or automatic calls. Remaining quota is conservative. ToonieBet remains unavailable; shared Altenar catalogue identifiers are not distinct brand feeds.
+
+### V54: Independent OddsLink audit review
+
+The existing OddsLink validation dialog now includes a read-only review against cached independent NHL/NBA/NFL schedules. It reports unique fixture matches, ambiguity, out-of-window/missing references, started fixtures and timestamp-valid outcomes on matched fixtures. Checks use only existing snapshots and do not call any provider. The exported report includes the review. Counts do not establish provincial availability, market compatibility or settlement equivalence. Pinnacle and the other OddsLink feeds remain audit-only; STX remains an exchange coverage audit. No keys or subscriptions are added. 
+
+The OddsLink dialog also has an optional manual observation log, limited to 200 entries in local browser storage (with JSON export). No observation grants data-feed eligibility. Browser storage may be cleared or unavailable, and notes are not sent to the server. 

@@ -20,6 +20,7 @@ from arbcanada.engine import Arb, MarketView, Quote, find_arbs, market_views
 from .config import Config
 from .betinia_audit import BetiniaAudit
 from .oddslink_audit import OddsLinkAudit, BOOKS as ODDSLINK_BOOKS
+from .oddslink_review import review as review_oddslink
 from .sources import CreditsLow, DemoSource, LiveSource, PapiSource
 from .store import Store
 from .cache_io import atomic_json
@@ -320,7 +321,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         finally:
             stop.set()
 
-    app = FastAPI(title="ArbCanada V53", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V54", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -366,9 +367,15 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
 
     oddslink = OddsLinkAudit(cfg.max_age_seconds)
 
+    def oddslink_report_with_review(report):
+        if report is None:
+            return None
+        return {**report, 'fixture_review': review_oddslink(report, fixture_reference, league_reference, datetime.now(timezone.utc))}
+
     @app.get('/api/oddslink/validation')
     def oddslink_status():
-        return oddslink.status()
+        status = oddslink.status()
+        return {**status, 'report': oddslink_report_with_review(status['report'])}
 
     @app.get('/api/oddslink/summary')
     def oddslink_summary():
@@ -391,7 +398,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
                 raise HTTPException(429, 'Wait at least 60 seconds between validation runs')
             oddslink.next_run = monotonic() + 60
             oddslink.last = oddslink.run()
-            return oddslink_summary() if summary_only else oddslink.last
+            return oddslink_summary() if summary_only else oddslink_report_with_review(oddslink.last)
         finally:
             oddslink.lock.release()
 
