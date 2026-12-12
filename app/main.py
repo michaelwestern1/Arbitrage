@@ -273,7 +273,9 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
 
     fixture_reference = FixtureReference(os.environ.get("ARB_NFL_SCHEDULE_CACHE") or cfg.db_path + ".nfl.cache.json")
 
-    league_reference = LeagueReference()
+    league_auto = (cfg.mode == "live" and source is None and provider_sources is None and start_scheduler
+                   and os.environ.get("ARB_LEAGUE_SCHEDULE_AUTO_REFRESH", "1") == "1")
+    league_reference = LeagueReference(os.environ.get("ARB_LEAGUE_SCHEDULE_CACHE") or cfg.db_path + ".league.cache", auto_enabled=league_auto)
 
     def roster_coverage(roster=None):
         roster = roster if roster is not None else Roster.load_open(roster_path)
@@ -303,13 +305,20 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             refresh_worker.start()
         if (cfg.mode == 'live' and source is None and provider_sources is None and start_scheduler
                 and os.environ.get('PROPLINE_API_KEY') and os.environ.get('ARB_NFL_SCHEDULE_AUTO_REFRESH','1')=='1'):
-            threading.Thread(target=fixture_reference.refresh_if_needed,daemon=True).start()
+            def nfl_loop():
+                while not stop.is_set():
+                    fixture_reference.refresh_if_needed()
+                    if stop.wait(1800): break
+            threading.Thread(target=nfl_loop,daemon=True).start()
+        if league_auto:
+            for league in (NBA,NHL):
+                threading.Thread(target=league_reference.run,args=(league,stop),daemon=True).start()
         try:
             yield
         finally:
             stop.set()
 
-    app = FastAPI(title="ArbCanada V45", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V46", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -597,7 +606,10 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         target={'nba':NBA,'nhl':NHL}.get(league)
         if not target: raise HTTPException(404,'Unsupported league')
         try: return league_reference.refresh(target)
-        except Exception: raise HTTPException(502,'Schedule reference unavailable or invalid; no eligibility changed') from None
+        except Exception:
+            status=league_reference.status(target,datetime.now(timezone.utc))
+            reason=status.get('last_error') or ('Schedule check already running' if status.get('refreshing') else 'Schedule reference unavailable or invalid')
+            raise HTTPException(502,reason+'; no eligibility changed') from None
 
     @app.post('/api/reference/nfl/schedule')
     def refresh_nfl_schedule():
