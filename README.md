@@ -316,3 +316,13 @@ The existing manual validation also retains up to 30,000 valid outcome records f
 - The directory lists OddsLink as audit-only for the five supported books when its key is configured; returned means valid outcomes were observed in the latest audit, not that the region or settlement is verified. Reported manual matches are useful observations, not feed certification.
 - **Additional feed coverage** displays STX raw-board counts from normal OddsRelay response pages, including zero counts. The existing parser excludes STX exchange records from the research engine. No extra OddsRelay call is made; the inspection does not establish exchange liquidity, regional provenance, or complete coverage. No new paid plan or credential is required.
 - Betinia, ComeOn!, LeoVegas, Monopoly, Swiper, Titan Play and ToonieBet remain without confirmed accessible integrations. No coverage is inferred from common ownership or platform software.
+
+### V52 — Bounded snapshot serialization reuse
+
+Supplemental cache writes now reuse the encoded rows of unchanged published batches (24 MiB maximum retained encoded data). Each changed batch is serialized anew; summary fields are always serialized again. The existing version-1 JSON format, synchronous atomic replacement and write failure behavior are retained. No additional requests, provider concurrency, eligibility or regional classification changes. Free Render storage is still ephemeral across deploys. On an isolated synthetic 60,000-row, 12-batch benchmark (one batch changed per write), median write time was 111.1 ms before and 18.0 ms after; actual Render performance may differ. Research engine and STX exchange validation remain unchanged.
+
+Coverage research (2026-12-12, catalogue claims only): Betstamp advertises a TitanPlay feed (https://www.betstamp.com/odds/TitanPlay); SmartStake advertises Betinia, Swiper and ToonieBet (https://www.smartstake.app/odds-api); Betstamp and PredictionData documentation group those three with other Altenar brands under provider 345 (https://www.betstamp.com/docs/api and https://www.predictiondata.io/docs/api). No permanently free, separate Ontario feeds have been confirmed. OddsPapi's Betinia DK feed is Danish, not Ontario. No new feeds enabled; do not substitute another brand's data.
+
+
+## V53: Betinia DK sample
+Set ODDSPAPI_AUDIT_API_KEY for the separate manual audit. This does not enable the existing global OddsPapi scanner. Sample at most two upcoming NHL moneyline fixtures; never mix with Canadian data. No retries or automatic calls. Remaining quota is conservative. ToonieBet remains unavailable; shared Altenar catalogue identifiers are not distinct brand feeds.

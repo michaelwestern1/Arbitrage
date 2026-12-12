@@ -6,7 +6,7 @@ import math
 import threading
 from time import perf_counter
 from pathlib import Path
-from .cache_io import atomic_json, read_json
+from .cache_io import SnapshotWriter, read_json
 from datetime import datetime, timezone
 import requests
 from .relay_markets import raw_keys, catalog_keys, kind
@@ -111,6 +111,7 @@ class Coverage:
         self.lock=threading.Lock(); self.snapshots={}; self.quotas={}; self.batches={}; self.propline_diagnostics={}; self.propline_catalog={}
         self.cache_path=Path(cache_path) if cache_path else None
         self.cache_state='disabled' if self.cache_path is None else 'not loaded'
+        self.snapshot_writer=SnapshotWriter()
         self._load_cache()
 
     def _load_cache(self):
@@ -140,7 +141,7 @@ class Coverage:
     def _save_cache(self):
         if self.cache_path is None: return
         try:
-            atomic_json(self.cache_path,{'version':1,'batches':[{'key':list(k),'snapshot':v} for k,v in self.batches.items()]})
+            self.snapshot_writer.save(self.cache_path,self.batches)
             self.cache_state='saved'
         except (OSError,ValueError,TypeError):
             self.cache_state='write failed; memory only'

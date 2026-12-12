@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from arbcanada.engine import Arb, MarketView, Quote, find_arbs, market_views
 
 from .config import Config
+from .betinia_audit import BetiniaAudit
 from .oddslink_audit import OddsLinkAudit, BOOKS as ODDSLINK_BOOKS
 from .sources import CreditsLow, DemoSource, LiveSource, PapiSource
 from .store import Store
@@ -319,7 +320,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         finally:
             stop.set()
 
-    app = FastAPI(title="ArbCanada V51", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V53", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -393,6 +394,29 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             return oddslink_summary() if summary_only else oddslink.last
         finally:
             oddslink.lock.release()
+
+    betinia = BetiniaAudit(os.environ.get('ODDSPAPI_AUDIT_API_KEY', ''), cfg.credit_reserve, cfg.max_age_seconds)
+
+    @app.get('/api/betinia/audit')
+    def betinia_status():
+        return betinia.status()
+
+    @app.post('/api/betinia/audit')
+    def betinia_run(request: Request):
+        if request.headers.get('X-Arb-Request') != '1':
+            raise HTTPException(403, 'Missing same-origin request header')
+        if not betinia.key:
+            raise HTTPException(400, 'ODDSPAPI_AUDIT_API_KEY is not configured')
+        if not betinia.lock.acquire(blocking=False):
+            raise HTTPException(409, 'Audit already running')
+        try:
+            if monotonic() < betinia.next_run:
+                raise HTTPException(429, 'Wait 60 seconds between audits')
+            betinia.next_run = monotonic() + 60
+            betinia.last = betinia.run()
+            return betinia.last
+        finally:
+            betinia.lock.release()
 
     @app.get("/api/settings")
     def settings():
