@@ -7,6 +7,7 @@ import threading
 from datetime import datetime, timezone
 import requests
 from .relay_markets import raw_keys, catalog_keys, kind
+from . import propline
 
 PING_BOOKS = {'fanduel_on':'FanDuel Ontario','ballybet_on':'Bally Bet Ontario','betrivers_on':'BetRivers Ontario','bet99':'BET99','betway':'Betway Ontario','leovegas':'LeoVegas Ontario','proline':'PROLINE+','unibet':'Unibet Ontario'}
 RELAY_BOOKS = ['Bally Bet US & Canada','BET99','Betano','BetMGM Ontario','BetNova','BetRivers','BetVictor','Betway','bwin Ontario','DAZN Bet','DraftKings Ontario','FanDuel','Neo.bet','NorthStar Bets','Partysports','Play Fallsview','PlayAlberta','PointsBet Ontario','PowerPlay','PROLINE+','Sports Interaction','TonyBet Ontario']
@@ -84,15 +85,15 @@ def parse_relay(data):
 
 class Coverage:
     def __init__(self):
-        self.keys={'pingodds':os.getenv('PINGODDS_API_KEY',''),'oddsrelay':os.getenv('ODDSRELAY_KEY','')}
+        self.keys={'pingodds':os.getenv('PINGODDS_API_KEY',''),'oddsrelay':os.getenv('ODDSRELAY_KEY',''),'propline':os.getenv('PROPLINE_API_KEY','')}
         self.lock=threading.Lock(); self.snapshots={}; self.quotas={}; self.batches={}
     def status(self):
-        return {'providers':[{'name':p,'configured':bool(k),'quota':self.quotas.get(p),'snapshot':self.snapshots.get(p,{}).get('summary')} for p,k in self.keys.items()], 'batches':[{'provider':p,**snap['summary']} for (p,_,_),snap in list(self.batches.items())], 'directory':{'oddsapi':ODDS_BOOKS,'pingodds':list(PING_BOOKS.values()),'oddsrelay':RELAY_BOOKS}, 'sports':{'pingodds':PING_LEAGUES,'oddsrelay':RELAY_SPORTS}}
+        return {'providers':[{'name':p,'configured':bool(k),'quota':self.quotas.get(p),'snapshot':self.snapshots.get(p,{}).get('summary')} for p,k in self.keys.items()], 'batches':[{'provider':p,**snap['summary']} for (p,_,_),snap in list(self.batches.items())], 'directory':{'oddsapi':ODDS_BOOKS,'pingodds':list(PING_BOOKS.values()),'oddsrelay':RELAY_BOOKS,'propline':[propline.BOOK]}, 'sports':{'pingodds':PING_LEAGUES,'oddsrelay':RELAY_SPORTS,'propline':propline.SPORTS}}
     def get(self,p,path,params):
-        base={'pingodds':'https://api.pingodds.com','oddsrelay':'https://api.oddsrelay.io'}[p]
-        r=requests.get(base+path,params=params,headers={'Authorization':'Bearer '+self.keys[p],'Accept-Encoding':'gzip'},timeout=25,allow_redirects=False)
+        base={'pingodds':'https://api.pingodds.com','oddsrelay':'https://api.oddsrelay.io','propline':'https://api.prop-line.com'}[p]
+        r=requests.get(base+path,params=params,headers={**({'X-API-Key':self.keys[p]} if p=='propline' else {'Authorization':'Bearer '+self.keys[p]}),'Accept-Encoding':'gzip'},timeout=25,allow_redirects=False)
         if r.status_code!=200: raise CoverageError('Provider returned HTTP '+str(r.status_code))
-        prefix='X-RateLimit-' if p=='pingodds' else 'X-Tokens-'
+        prefix='X-Daily-' if p=='propline' else 'X-RateLimit-' if p=='pingodds' else 'X-Tokens-'
         self.quotas[p]={'remaining':r.headers.get(prefix+'Remaining'),'limit':r.headers.get(prefix+'Limit'),'reset':r.headers.get(prefix+'Reset'),'cost':r.headers.get('X-Tokens-Cost')}
         return r.json()
     def market_catalog(self):
@@ -130,6 +131,11 @@ class Coverage:
                 if sport not in PING_LEAGUES: raise CoverageError('Unsupported PingOdds league')
                 data=self.get(p,'/v2/odds',{'league':sport,'markets':market,'books':','.join(PING_BOOKS)})
                 rows=parse_ping(data); partial=False
+            elif p=='propline':
+                if sport not in propline.SPORTS: raise CoverageError('Unsupported PropLine league')
+                data=self.get(p,'/v1/sports/'+propline.SPORTS[sport]+'/odds',{'bookmakers':propline.KEY,'markets':market,'max_age':600})
+                rows=propline.parse(data,sport,market); partial=False
+                page_events=len(data); page_status='bulk response; live coverage not independently verified'
             else:
                 params=self.relay_params(sport,market)
                 q=self.quote(sport,market)
