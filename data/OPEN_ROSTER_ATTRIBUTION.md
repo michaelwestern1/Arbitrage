@@ -1,3 +1,3 @@
-# V31 roster attribution
+# V31–V32 roster attribution
 
 NFL: nflverse contributors, [nflverse-data roster releases](https://github.com/nflverse/nflverse-data/releases/tag/rosters), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) as published in the [repository license](https://github.com/nflverse/nflverse-data/blob/main/LICENSE.md). ArbCanada filters active entries, normalizes team names, omits ambiguous/incomplete identities, and retains only identifiers, names, teams and source metadata. No endorsement implied. Source-specific third-party rights may still apply; this is not legal clearance. Data may contain errors and is provided without warranty. No ESPN roster downloads are used by the V31 runtime. NBA and NHL current roster references are unsupported in V31.
