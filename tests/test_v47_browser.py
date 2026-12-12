@@ -64,5 +64,33 @@ def test_comparison_details_deferred_and_export():
         page.get_by_text('Eligible price coverage by book, league and market (1 rows)').wait_for()
         with page.expect_download() as info:
             page.get_by_text('Download diagnostic report',exact=True).click()
-        assert info.value.suggested_filename=='arbcanada-v47-diagnostics.json'
+        assert info.value.suggested_filename=='arbcanada-v49-diagnostics.json'
+        browser.close()
+
+
+def test_quick_diagnostics_while_full_report_pending():
+    import json
+    html=(Path(__file__).resolve().parents[1]/'static/index.html').read_text()
+    mock='''<script>
+    window.calls=[];
+    window.fetch=async(url)=>{window.calls.push(url);let data;
+      if(url==='/api/providers')data={providers:[]};
+      else if(url==='/api/directory')data={books:[]};
+      else if(url==='/api/coverage')data={providers:[],batches:[]};
+      else if(url.startsWith('/api/research/comparison?')){if(url.includes('detail=true'))await new Promise(()=>{});data={results:[],comparisons:[],candidate_prices:0,matched_events:0,rejected_prices:0,other_exclusions:{},usable_books:[],coverage:[]};}
+      else throw Error('Unexpected '+url);
+      return {ok:true,json:async()=>data};};
+    </script>'''
+    with playwright.sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=CHROME,headless=True,args=['--no-sandbox'])
+        page=browser.new_page(accept_downloads=True);page.set_content(html.replace('<script>',mock+'<script>',1))
+        page.wait_for_function('document.getElementById("loadState").textContent.startsWith("Dashboard updated")')
+        page.locator('[data-tab=closest]').click()
+        page.get_by_text('Data quality and coverage',exact=True).click()
+        page.get_by_text('Loading diagnostics from stored snapshots…',exact=True).wait_for()
+        with page.expect_download() as info:
+            page.locator('#quickReport').click()
+        report=json.loads(Path(info.value.path()).read_text())
+        assert report['kind'].startswith('quick') and report['candidate_prices']==0
+        assert not any('/api/coverage/fetch' in url for url in page.evaluate('window.calls'))
         browser.close()

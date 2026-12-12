@@ -6,7 +6,7 @@ import binascii
 import secrets
 import json
 import threading
-from time import perf_counter
+from time import perf_counter, monotonic
 from contextlib import asynccontextmanager
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from arbcanada.engine import Arb, MarketView, Quote, find_arbs, market_views
 
 from .config import Config
+from .oddslink_audit import OddsLinkAudit
 from .sources import CreditsLow, DemoSource, LiveSource, PapiSource
 from .store import Store
 from .cache_io import atomic_json
@@ -318,7 +319,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         finally:
             stop.set()
 
-    app = FastAPI(title="ArbCanada V47", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V49", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -361,6 +362,29 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
 
     def parse_books(books):
         return None if books is None else {b for b in books.split("|") if b}
+
+    oddslink = OddsLinkAudit(cfg.max_age_seconds)
+
+    @app.get('/api/oddslink/validation')
+    def oddslink_status():
+        return oddslink.status()
+
+    @app.post('/api/oddslink/validation')
+    def oddslink_validate(request: Request):
+        if request.headers.get('X-Arb-Request') != '1':
+            raise HTTPException(403, 'Missing same-origin request header')
+        if not oddslink.key:
+            raise HTTPException(400, 'ODDSLINK_API_KEY is not configured')
+        if not oddslink.lock.acquire(blocking=False):
+            raise HTTPException(409, 'Validation already running')
+        try:
+            if monotonic() < oddslink.next_run:
+                raise HTTPException(429, 'Wait at least 60 seconds between validation runs')
+            oddslink.next_run = monotonic() + 60
+            oddslink.last = oddslink.run()
+            return oddslink.last
+        finally:
+            oddslink.lock.release()
 
     @app.get("/api/settings")
     def settings():
@@ -493,18 +517,27 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         now = datetime.now(timezone.utc)
         max_age = timedelta(seconds=cfg.max_age_seconds)
         nfl_status, nfl_matches = fixture_reference.evaluate(batches, now)
+        fixture_ms = (perf_counter()-started)*1000
         def frozen(value): return None if value is None else frozenset(value)
         key = (tuple(k for k,_ in snapshot_items), frozen(selected), frozen(leagues), frozen(chosen_markets), min_roi, max_age, frozenset(nfl_matches))
+        cache_lookup_start=perf_counter()
         cached = calculation_cache.get(key, refs, now)
+        cache_lookup_ms=(perf_counter()-cache_lookup_start)*1000
         hit = cached is not None
+        compute_ms=0
+        boundary_ms=0
         if hit:
             result, reviewed = cached
         else:
             reviewed = {}
+            compute_start=perf_counter()
             result = combined_research(base_quotes, batches, selected, leagues, chosen_markets,
                                        max_age, now=now, min_roi=min_roi, nfl_matches=nfl_matches,
                                        canada_first=True, review_output=reviewed)
+            compute_ms=(perf_counter()-compute_start)*1000
+            boundary_start=perf_counter()
             calculation_cache.put(key, refs, now, next_boundary(base_quotes,batches,now,max_age), (result,reviewed))
+            boundary_ms=(perf_counter()-boundary_start)*1000
         core_seconds = perf_counter()-started
         if detail:
             result['league_fixture_reference']=league_reference.review(base_quotes,batches,now)
@@ -542,7 +575,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             result['advanced_prices'] = extra['candidate_prices']
             for field in ('advanced_rejections_by_market','advanced_rejection_samples','advanced_identity_diagnostics','roster_diagnostics','roster_samples','unverified_player_coverage'):
                 result[field] = extra[field]
-        result['calculation'] = {'cache': 'hit' if hit else 'miss', 'core_ms':round(core_seconds*1000,1), 'total_ms':round((perf_counter()-started)*1000,1)}
+        result['calculation'] = {'cache': 'hit' if hit else 'miss', 'core_ms':round(core_seconds*1000,1), 'total_ms':round((perf_counter()-started)*1000,1), 'fixture_ms':round(fixture_ms,1),'cache_lookup_ms':round(cache_lookup_ms,1),'compute_ms':round(compute_ms,1),'cache_publish_ms':round(boundary_ms,1),'detail_and_roster_ms':round((perf_counter()-started-core_seconds)*1000,1)}
         return result
 
     # Advanced requests are explicit, scoped to one event and guarded by confirmed quota.

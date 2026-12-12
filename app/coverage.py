@@ -4,6 +4,7 @@ All calls are manual, bounded and use server-side credentials.
 import os
 import math
 import threading
+from time import perf_counter
 from pathlib import Path
 from .cache_io import atomic_json, read_json
 from datetime import datetime, timezone
@@ -176,30 +177,30 @@ class Coverage:
         if market not in ('h2h','spreads','totals') and not bulk and not (p=='oddsrelay' and (market=='all' or market.startswith('raw:'))): raise CoverageError('Unsupported market')
         if not self.lock.acquire(False): raise CoverageError('Trial request already running')
         try:
-            billing=None; page_status='unknown'; page_events=None
+            started=perf_counter(); quote_ms=0; network_ms=0; billing=None; page_status='unknown'; page_events=None
             if p=='pingodds':
                 if sport not in PING_LEAGUES: raise CoverageError('Unsupported PingOdds league')
-                data=self.get(p,'/v2/odds',{'league':sport,'markets':market,'books':','.join(PING_BOOKS)})
-                rows=parse_ping(data); partial=False
+                network_start=perf_counter(); data=self.get(p,'/v2/odds',{'league':sport,'markets':market,'books':','.join(PING_BOOKS)})
+                network_ms=(perf_counter()-network_start)*1000; rows=parse_ping(data); partial=False
             elif p=='propline':
                 if sport not in propline.SPORTS: raise CoverageError('Unsupported PropLine league')
-                data=self.get(p,'/v1/sports/'+propline.SPORTS[sport]+'/odds',{'bookmakers':','.join(propline.AUDIT_BOOKS) if audit_books else propline.KEY,'markets':market,'max_age':600})
-                rows=[r for mk in market.split(',') for r in propline.parse(data,sport,mk,audit=True)] if bulk else propline.parse(data,sport,market); partial=False
+                network_start=perf_counter(); data=self.get(p,'/v1/sports/'+propline.SPORTS[sport]+'/odds',{'bookmakers':','.join(propline.AUDIT_BOOKS) if audit_books else propline.KEY,'markets':market,'max_age':600})
+                network_ms=(perf_counter()-network_start)*1000; rows=[r for mk in market.split(',') for r in propline.parse(data,sport,mk,audit=True)] if bulk else propline.parse(data,sport,market); partial=False
                 page_events=len(data); page_status='bulk response; live coverage not independently verified'
                 diagnostic=propline.response_counts(data,rows,list(propline.AUDIT_BOOKS) if audit_books else [propline.KEY],market.split(','))
                 for mk in market.split(','):
                     self.propline_diagnostics[(sport,mk)]={'sport':sport,'market':mk,'checked_at':datetime.now(timezone.utc).isoformat(),'rows':[r for r in diagnostic if r['market']==mk]}
             else:
                 params=self.relay_params(sport,market)
-                q=self.quote(sport,market)
+                quote_start=perf_counter(); q=self.quote(sport,market); quote_ms=(perf_counter()-quote_start)*1000
                 code,message=quote_check(q,max_tokens)
                 if code!='ok':
                     if report_skips:
-                        return {'summary': {'skipped': True, 'reason': message, 'billing': {'quoted_tokens': token_count(q.get('cost')), 'quoted_balance': q.get('remaining')}}}
+                        return {'summary': {'skipped': True, 'reason': message, 'timing': {'quote_ms':round(quote_ms,1), 'total_ms':round((perf_counter()-started)*1000,1)}, 'billing': {'quoted_tokens': token_count(q.get('cost')), 'quoted_balance': q.get('remaining')}}}
                     raise CoverageError(message+'; no data call made')
                 # Clear the quote header receipt before requesting the actual data.
                 self.quotas.pop(p,None)
-                data=self.get(p,'/v2/odds/raw',params)
+                network_start=perf_counter(); data=self.get(p,'/v2/odds/raw',params); network_ms=(perf_counter()-network_start)*1000
                 receipt=self.quotas.get(p,{})
                 billing={'quoted_tokens':token_count(q.get('cost')), 'actual_tokens':token_count(receipt.get('cost')), 'remaining':receipt.get('remaining'), 'rate_card':q.get('rate_card')}
                 if report_skips: billing['quoted_balance']=q.get('remaining')
@@ -230,6 +231,9 @@ class Coverage:
                     subset=[r for r in rows if r['market']==mk]
                     self.batches[(p,sport,mk)]={'summary':{**summary,'market':mk,'prices':len(subset),'books':sorted({r['book'] for r in subset}),'events':len({(r['event_name'],r['commence']) for r in subset})},'rows':subset}
             else: self.batches[(p,sport,market)]=result
+            cache_start=perf_counter()
             self._save_cache()
+            ended=perf_counter()
+            summary['timing']={'quote_ms':round(quote_ms,1),'network_decode_ms':round(network_ms,1),'cache_ms':round((ended-cache_start)*1000,1),'local_ms':round(max(0,(cache_start-started)*1000-quote_ms-network_ms),1),'total_ms':round((ended-started)*1000,1)}
             return result
         finally: self.lock.release()

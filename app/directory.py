@@ -25,13 +25,17 @@ ONTARIO_SITES = ('Bet99','Caesars','Bally Bet','Monopoly','BetMGM','ComeOn!',
     'PowerPlay','888 Sport','PROLINE+')
 
 
+@lru_cache(maxsize=16384)
+def _timestamp_text(value):
+    try: parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    except (ValueError, TypeError): return None
+    return parsed.astimezone(timezone.utc) if parsed.tzinfo is not None and parsed.utcoffset() is not None else None
+
+
 def _timestamp(value):
     if isinstance(value, datetime):
-        parsed = value
-    else:
-        try: parsed = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
-        except (ValueError, TypeError): return None
-    return parsed.astimezone(timezone.utc) if parsed.tzinfo is not None and parsed.utcoffset() is not None else None
+        return value.astimezone(timezone.utc) if value.tzinfo is not None and value.utcoffset() is not None else None
+    return _timestamp_text(str(value))
 
 
 def directory(configured, observed, now=None, max_age=timedelta(minutes=10)):
