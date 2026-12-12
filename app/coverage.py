@@ -170,7 +170,7 @@ class Coverage:
         if not self.lock.acquire(False): raise CoverageError('Provider request already running')
         try: return self.quote(sport,market)
         finally: self.lock.release()
-    def fetch(self,p,sport,market,max_tokens,audit_books=False):
+    def fetch(self,p,sport,market,max_tokens,audit_books=False,report_skips=False):
         if p not in self.keys or not self.keys[p]: raise CoverageError('Provider key is not configured')
         bulk = p=='propline' and audit_books and bool(market) and set(market.split(','))<=propline.MARKETS and len(market.split(','))==len(set(market.split(',')))
         if market not in ('h2h','spreads','totals') and not bulk and not (p=='oddsrelay' and (market=='all' or market.startswith('raw:'))): raise CoverageError('Unsupported market')
@@ -193,12 +193,16 @@ class Coverage:
                 params=self.relay_params(sport,market)
                 q=self.quote(sport,market)
                 code,message=quote_check(q,max_tokens)
-                if code!='ok': raise CoverageError(message+'; no data call made')
+                if code!='ok':
+                    if report_skips:
+                        return {'summary': {'skipped': True, 'reason': message, 'billing': {'quoted_tokens': token_count(q.get('cost')), 'quoted_balance': q.get('remaining')}}}
+                    raise CoverageError(message+'; no data call made')
                 # Clear the quote header receipt before requesting the actual data.
                 self.quotas.pop(p,None)
                 data=self.get(p,'/v2/odds/raw',params)
                 receipt=self.quotas.get(p,{})
                 billing={'quoted_tokens':token_count(q.get('cost')), 'actual_tokens':token_count(receipt.get('cost')), 'remaining':receipt.get('remaining'), 'rate_card':q.get('rate_card')}
+                if report_skips: billing['quoted_balance']=q.get('remaining')
                 rows=parse_relay(data)
                 narrow=raw_keys(market)
                 if narrow: rows=[r for r in rows if r['market'] in narrow]

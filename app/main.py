@@ -318,7 +318,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         finally:
             stop.set()
 
-    app = FastAPI(title="ArbCanada V46", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V47", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -476,6 +476,8 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         return {'batches': [{'provider':p, **snap} for (p, _, _), snap in list(coverage.batches.items())]}
 
     calculation_cache = CalculationCache()
+    audit_calculation_cache = CalculationCache()
+    audit_calculation_lock = threading.Lock()
     empty_quotes = []
 
     @app.get('/api/research/comparison')
@@ -507,12 +509,23 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         if detail:
             result['league_fixture_reference']=league_reference.review(base_quotes,batches,now)
             result['propline_review']=reviewed
-            result['propline_price_audit']=propline_price_audit(base_quotes,batches,selected,leagues,chosen_markets,max_age,now=now,history=audit_history)
-            result['propline_audit_history']=audit_history.summary(selected,leagues)
-            result['oddsrelay_price_audit']=propline_price_audit(base_quotes,batches,selected,leagues,chosen_markets,timedelta(seconds=cfg.max_age_seconds),now=now,history=relay_audit_history,source='oddsrelay')
-            result['oddsrelay_audit_history']=relay_audit_history.summary(selected,leagues)
-            audit_history.flush(); relay_audit_history.flush()
-            result['audit_cache_state']={'propline':audit_history.cache_state,'oddsrelay':relay_audit_history.cache_state}
+            # Audits depend on snapshot identity, selection, and the same time boundaries
+            # as the core calculation. Keep the league status live separately.
+            with audit_calculation_lock:
+                audit = audit_calculation_cache.get(key, refs, now)
+                audit_hit = audit is not None
+                if audit is None:
+                    audit = {
+                        'propline_price_audit': propline_price_audit(base_quotes,batches,selected,leagues,chosen_markets,max_age,now=now,history=audit_history),
+                        'oddsrelay_price_audit': propline_price_audit(base_quotes,batches,selected,leagues,chosen_markets,max_age,now=now,history=relay_audit_history,source='oddsrelay'),
+                    }
+                    audit_history.flush(); relay_audit_history.flush()
+                    audit_calculation_cache.put(key, refs, now, next_boundary(base_quotes,batches,now,max_age), audit)
+                result.update(audit)
+                result['propline_audit_history']=audit_history.summary(selected,leagues)
+                result['oddsrelay_audit_history']=relay_audit_history.summary(selected,leagues)
+                result['audit_cache_state']={'propline':audit_history.cache_state,'oddsrelay':relay_audit_history.cache_state}
+            result['audit_calculation_cache']='hit' if audit_hit else 'miss'
         result['nfl_fixture_reference']=nfl_status
         roster=Roster.load_open(roster_path)
         result['roster_reference_coverage']=roster_coverage(roster)
@@ -633,8 +646,11 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             raise HTTPException(502, 'Could not quote provider request') from None
 
     @app.post('/api/coverage/fetch')
-    def coverage_fetch(provider: str, sport: str, market: str = 'h2h', max_tokens: int = Query(0, ge=0, le=50000), audit_books: bool = False):
+    def coverage_fetch(provider: str, sport: str, market: str = 'h2h', max_tokens: int = Query(0, ge=0, le=50000), audit_books: bool = False, summary_only: bool = False):
         try:
+            if summary_only:
+                result = coverage.fetch(provider, sport, market, max_tokens, audit_books=audit_books, report_skips=True)
+                return {'summary': result['summary']}
             return coverage.fetch(provider, sport, market, max_tokens, audit_books=True) if audit_books else coverage.fetch(provider, sport, market, max_tokens)
         except CoverageError as e:
             raise HTTPException(400, str(e)) from None
