@@ -1,6 +1,9 @@
 """Stored OddsLink data-quality review. Never produces research candidates."""
 from collections import Counter, defaultdict
 from datetime import timedelta
+from functools import lru_cache
+import math
+import time
 from .combined import team, stamp
 from .league_reference import NBA, NHL
 from .fixture_reference import LEAGUE as NFL
@@ -11,13 +14,17 @@ LEAGUES = {'nba': NBA, 'nhl': NHL, 'nfl': NFL}
 
 def review(report, nfl_reference, league_reference, now):
     """Use existing schedule snapshots only; compare identities, never prices."""
+    started = time.perf_counter()
+    # Reuse repeated identities and timestamps only during this review.
+    normalize_team = lru_cache(maxsize=4096)(team)
+    parse_stamp = lru_cache(maxsize=8192)(stamp)
     rows = report.get('price_rows', [])
-    grouped = defaultdict(set)
+    grouped = defaultdict(lambda: defaultdict(set))
     for r in rows:
         league = LEAGUES.get(r.get('sport'))
         if league and r.get('fixture_id') and r.get('book_key') in BOOKS:
-            grouped[r['sport'], r['book_key'], r['fixture_id']].add(
-                (team(r.get('home_team', ''), league), team(r.get('away_team', ''), league), stamp(r.get('commence_time'))))
+            grouped[r['sport'], r['book_key']][(r['sport'], r['book_key'], r['fixture_id'])].add(
+                (normalize_team(r.get('home_team', ''), league), normalize_team(r.get('away_team', ''), league), parse_stamp(r.get('commence_time'))))
     refs = {}
     for sport, league in LEAGUES.items():
         if sport == 'nfl':
@@ -38,9 +45,7 @@ def review(report, nfl_reference, league_reference, now):
         status, index = refs[sport]
         for book in BOOKS:
             matches = {}
-            for key, variants in grouped.items():
-                if key[:2] != (sport, book):
-                    continue
+            for key, variants in grouped.get((sport, book), {}).items():
                 if len(variants) != 1:
                     checks[key] = 'ambiguous'
                     continue
@@ -64,17 +69,65 @@ def review(report, nfl_reference, league_reference, now):
     max_age = report.get('max_age_seconds', 600)
     for key, state in checks.items():
         totals[key[:2]]['fixture '+state] += 1
+    market_groups = defaultdict(list)
+    market_counts = defaultdict(Counter)
+    timestamp_counts = defaultdict(Counter)
     for r in rows:
         key = (r['sport'], r['book_key'], r['fixture_id'])
         c = totals[key[:2]]
         c['stored outcomes'] += 1
-        updated = stamp(r.get('last_update'))
-        fresh = updated is not None and 0 <= (now-updated).total_seconds() <= max_age
+        updated = parse_stamp(r.get('last_update'))
+        age = (now-updated).total_seconds() if updated is not None else None
+        reason = ('missing / invalid' if age is None else 'future' if age < 0 else
+                  'stale' if age > max_age else 'fresh')
+        timestamp_counts[key[:2]][reason] += 1
+        fresh = reason == 'fresh'
         c['fresh outcomes' if fresh else 'stale / missing / future outcomes'] += 1
-        if fresh and checks.get(key) == 'matched':
-            c['fresh outcomes on matched fixtures'] += 1
+        if not fresh or checks.get(key) != 'matched':
+            continue
+        c['fresh outcomes on matched fixtures'] += 1
+        # Shape-only review. Never establishes settlement or produces candidates.
+        mk = r.get('market')
+        market = market_counts[key[:2]]
+        league = LEAGUES[key[0]]
+        home, away, _ = next(iter(grouped[key[:2]][key]))
+        name = str(r.get('outcome') or '').strip()
+        point = r.get('point')
+        price = r.get('decimal_price')
+        side, line = None, None
+        numeric_point = isinstance(point, (int, float)) and not isinstance(point, bool) and math.isfinite(point)
+        if mk in ('h2h', 'spreads'):
+            name = normalize_team(name, league)
+            side = 'home' if name == home else 'away' if name == away else None
+            if mk == 'spreads':
+                if numeric_point and side:
+                    line = point if side == 'home' else -point
+                else:
+                    side = None
+            elif point is not None:
+                side = None
+        elif mk == 'totals' and numeric_point and point > 0:
+            side = name.lower() if name.lower() in ('over', 'under') else None
+            line = point
+        if not side or not (isinstance(price, (int, float)) and not isinstance(price, bool) and math.isfinite(price) and price > 1):
+            market['unrecognized / invalid outcomes'] += 1
+            continue
+        market_groups[key + (mk, line)].append(side)
+    for key, sides in market_groups.items():
+        c = market_counts[key[:2]]
+        expected = {'over', 'under'} if key[3] == 'totals' else {'home', 'away'}
+        c['line groups'] += 1
+        if len(sides) != len(set(sides)):
+            c['duplicate-side groups'] += 1
+        elif set(sides) != expected:
+            c['incomplete groups'] += 1
+        else:
+            c['two-sided shape groups'] += 1
     return {'checked_at': now.isoformat(), 'mode': 'audit only', 'rows': [
         {'sport': sport, 'book': BOOKS[book], 'reference_state': refs[sport][0]['state'],
-         'reference_checked_at': refs[sport][0].get('checked_at'), 'counts': dict(counts)}
+         'reference_checked_at': refs[sport][0].get('checked_at'), 'counts': dict(counts),
+         'timestamp_counts': dict(timestamp_counts[sport, book]),
+         'market_shape_counts': dict(market_counts[sport, book])}
         for (sport, book), counts in sorted(totals.items())],
-        'note': 'Schedule and timestamp review only. No market settlement, province, liquidity or price equivalence confirmed.'}
+        'elapsed_ms': round((time.perf_counter()-started)*1000, 2),
+        'note': 'Schedule, timestamp and market-shape review only. No market settlement, province, liquidity or price equivalence confirmed.'}
