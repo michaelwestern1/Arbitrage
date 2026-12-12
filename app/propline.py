@@ -24,7 +24,7 @@ AUDIT_BOOKS={
     'betrivers':('BetRivers','US catalogue; audit only'),
     'pinnacle':('Pinnacle','International board; audit only'),
     'hardrock':('Hard Rock Bet','US board; audit only'),
-    'betvictor':('BetVictor','Region unverified; audit only'),
+    'betvictor':('BetVictor','UK board per provider; audit only'),
     'betway':('Betway','Region unverified; audit only'),
 }
 
@@ -75,3 +75,43 @@ def parse(data,sport,market,now=None,audit=False):
                     if market!='totals' and name in ('Over','Under','Draw'): continue
                     rows.append(dict(book=book,book_key=key,event_name=a+' @ '+h,event_id=str(eid),sport=sport,competition=sport,home=h,away=a,market=market,outcome=name,odds=price,point=point,updated=seen.isoformat(),commence=start.isoformat(),region=region))
     return rows
+
+
+def response_counts(data, rows, requested, markets):
+    """Count raw outcome records versus accepted records, without retaining raw prices."""
+    if not isinstance(data,list): raise ValueError('Expected an event array from PropLine')
+    result=[]
+    for key in requested:
+        for market in markets:
+            boards=events=raw=0
+            for event in data:
+                if not isinstance(event,dict): continue
+                seen=False
+                for b in event.get('bookmakers') or []:
+                    if not isinstance(b,dict) or b.get('key')!=key: continue
+                    boards+=1
+                    for m in b.get('markets') or []:
+                        if not isinstance(m,dict) or m.get('key')!=market: continue
+                        seen=True
+                        raw+=len(m.get('outcomes') or [])
+                events+=int(seen)
+            accepted=sum(r.get('book_key')==key and r.get('market')==market for r in rows)
+            result.append(dict(book=AUDIT_BOOKS[key][0],key=key,market=market,boards=boards,events=events,raw=raw,accepted=accepted,filtered=max(0,raw-accepted)))
+    return result
+
+
+def market_coverage(data,sport):
+    """Provider-reported coverage, not proof of live or Ontario prices."""
+    if not isinstance(data,dict) or data.get('sport_key')!=SPORTS[sport] or not isinstance(data.get('bookmakers'),list):
+        raise ValueError('Unexpected coverage response')
+    result=[]
+    for key,(name,region) in AUDIT_BOOKS.items():
+        boards=[b for b in data['bookmakers'] if isinstance(b,dict) and b.get('key')==key]
+        counts={}
+        if len(boards)==1:
+            for m in boards[0].get('game_lines') or []:
+                if not isinstance(m,dict) or m.get('period') is not None or m.get('market') not in MARKETS: continue
+                n=m.get('events')
+                if type(n) is int and n>=0: counts[m['market']]=max(counts.get(m['market'],0),n)
+        result.append(dict(book=name,key=key,region=region,present=len(boards)==1,ambiguous=len(boards)>1,markets=counts))
+    return result

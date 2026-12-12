@@ -1,5 +1,7 @@
 """Same-brand price audit only. No promotion to an Ontario or research pool."""
-from collections import defaultdict, Counter
+from collections import defaultdict, Counter, OrderedDict
+from hashlib import sha256
+from threading import Lock
 from datetime import datetime, timedelta, timezone
 from math import isfinite, isclose
 from .combined import team, teams_from_name, convert_outcome, stamp, NHL, OTHER_ALIASES
@@ -8,7 +10,7 @@ from .regions import classify_book
 from .propline import AUDIT_BOOKS, SPORTS, MARKETS
 
 
-def audit(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(minutes=10),now=None):
+def audit(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(minutes=10),now=None,history=None):
     now=now or datetime.now(timezone.utc)
     allowed=lambda b: selected is None or book_id(b) in selected
     known={s:set(x.values()) for s,x in OTHER_ALIASES.items()}; known['icehockey_nhl']=set(NHL.values())
@@ -58,6 +60,32 @@ def audit(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(
             r=near[0]
             if any(abs(groups[k][s][1]-groups[r][s][1])>timedelta(minutes=2) for s in groups[k]): c['time_gap']+=1; continue
             # Compare displayed decimal odds to hundredths, not feed identity.
-            if all(isclose(round(groups[k][s][0],2),round(groups[r][s][0],2),abs_tol=1e-8,rel_tol=0) for s in groups[k]): c['equal']+=1
-            else: c['different']+=1
+            equal=all(isclose(round(groups[k][s][0],2),round(groups[r][s][0],2),abs_tol=1e-8,rel_tol=0) for s in groups[k])
+            c['equal' if equal else 'different']+=1
+            if history is not None:
+                # Deduplicate exact observations even when UI polls; retain only hashes and aggregate labels.
+                payload=(k,r,tuple(sorted(groups[k].items())),tuple(sorted(groups[r].items())))
+                history.record(sha256(repr(payload).encode()).hexdigest(),k[1],k[2],equal,now)
     return [dict(book=name,region=region,league=league,fixtures=len(fixtures[(book_id(name),league)]),**counts[(book_id(name),league)]) for name,region in AUDIT_BOOKS.values() if allowed(name) for league in SPORTS if sports is None or league in sports]
+
+
+class AuditHistory:
+    """Bounded process-local observation counts; not independent samples or region evidence."""
+    def __init__(self,limit=10000):
+        self.limit=limit; self.entries=OrderedDict(); self.lock=Lock()
+
+    def record(self,digest,book,league,equal,now):
+        with self.lock:
+            if digest in self.entries: return
+            self.entries[digest]=(book,league,equal,now)
+            while len(self.entries)>self.limit: self.entries.popitem(last=False)
+
+    def summary(self,selected=None,leagues=None):
+        counts=defaultdict(Counter); spans={}
+        with self.lock: entries=list(self.entries.values())
+        for book,league,equal,seen in entries:
+            if selected is not None and book not in selected or leagues is not None and league not in leagues: continue
+            key=(book,league); counts[key]['equal' if equal else 'different']+=1
+            lo,hi=spans.get(key,(seen,seen)); spans[key]=(min(lo,seen),max(hi,seen))
+        names={book_id(name):name for name,_ in AUDIT_BOOKS.values()}
+        return [dict(book=names.get(b,b),league=s,equal=c['equal'],different=c['different'],first=spans[(b,s)][0].isoformat(),last=spans[(b,s)][1].isoformat()) for (b,s),c in sorted(counts.items())]

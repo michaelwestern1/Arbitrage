@@ -86,9 +86,9 @@ def parse_relay(data):
 class Coverage:
     def __init__(self):
         self.keys={'pingodds':os.getenv('PINGODDS_API_KEY',''),'oddsrelay':os.getenv('ODDSRELAY_KEY',''),'propline':os.getenv('PROPLINE_API_KEY','')}
-        self.lock=threading.Lock(); self.snapshots={}; self.quotas={}; self.batches={}
+        self.lock=threading.Lock(); self.snapshots={}; self.quotas={}; self.batches={}; self.propline_diagnostics={}; self.propline_catalog={}
     def status(self):
-        return {'providers':[{'name':p,'configured':bool(k),'quota':self.quotas.get(p),'snapshot':self.snapshots.get(p,{}).get('summary')} for p,k in self.keys.items()], 'batches':[{'provider':p,**snap['summary']} for (p,_,_),snap in list(self.batches.items())], 'directory':{'oddsapi':ODDS_BOOKS,'pingodds':list(PING_BOOKS.values()),'oddsrelay':RELAY_BOOKS,'propline':[v[0] for v in propline.AUDIT_BOOKS.values()]}, 'sports':{'pingodds':PING_LEAGUES,'oddsrelay':RELAY_SPORTS,'propline':propline.SPORTS}}
+        return {'propline_diagnostics':list(self.propline_diagnostics.values()),'propline_catalog':list(self.propline_catalog.values()),'providers':[{'name':p,'configured':bool(k),'quota':self.quotas.get(p),'snapshot':self.snapshots.get(p,{}).get('summary')} for p,k in self.keys.items()], 'batches':[{'provider':p,**snap['summary']} for (p,_,_),snap in list(self.batches.items())], 'directory':{'oddsapi':ODDS_BOOKS,'pingodds':list(PING_BOOKS.values()),'oddsrelay':RELAY_BOOKS,'propline':[v[0] for v in propline.AUDIT_BOOKS.values()]}, 'sports':{'pingodds':PING_LEAGUES,'oddsrelay':RELAY_SPORTS,'propline':propline.SPORTS}}
     def get(self,p,path,params):
         base={'pingodds':'https://api.pingodds.com','oddsrelay':'https://api.oddsrelay.io','propline':'https://api.prop-line.com'}[p]
         r=requests.get(base+path,params=params,headers={**({'X-API-Key':self.keys[p]} if p=='propline' else {'Authorization':'Bearer '+self.keys[p]}),'Accept-Encoding':'gzip'},timeout=25,allow_redirects=False)
@@ -96,6 +96,17 @@ class Coverage:
         prefix='X-Daily-' if p=='propline' else 'X-RateLimit-' if p=='pingodds' else 'X-Tokens-'
         self.quotas[p]={'remaining':r.headers.get(prefix+'Remaining'),'limit':r.headers.get(prefix+'Limit'),'reset':r.headers.get(prefix+'Reset'),'cost':r.headers.get('X-Tokens-Cost')}
         return r.json()
+    def prop_catalog(self,sport):
+        if not self.keys['propline']: raise CoverageError('Configure PROPLINE_API_KEY first')
+        if sport not in propline.SPORTS: raise CoverageError('Unsupported PropLine league')
+        if not self.lock.acquire(False): raise CoverageError('Provider request already running')
+        try:
+            data=self.get('propline','/v1/coverage/markets',{'sport':propline.SPORTS[sport],'days':3})
+            result={'sport':sport,'checked_at':datetime.now(timezone.utc).isoformat(),'rows':propline.market_coverage(data,sport)}
+            self.propline_catalog[sport]=result
+            return result
+        finally: self.lock.release()
+
     def market_catalog(self):
         # The public coverage endpoint advertises the currently accepted raw filter keys.
         # It is unauthenticated and does not consume odds tokens.
@@ -137,6 +148,9 @@ class Coverage:
                 data=self.get(p,'/v1/sports/'+propline.SPORTS[sport]+'/odds',{'bookmakers':','.join(propline.AUDIT_BOOKS) if audit_books else propline.KEY,'markets':market,'max_age':600})
                 rows=[r for mk in market.split(',') for r in propline.parse(data,sport,mk,audit=True)] if bulk else propline.parse(data,sport,market); partial=False
                 page_events=len(data); page_status='bulk response; live coverage not independently verified'
+                diagnostic=propline.response_counts(data,rows,list(propline.AUDIT_BOOKS) if audit_books else [propline.KEY],market.split(','))
+                for mk in market.split(','):
+                    self.propline_diagnostics[(sport,mk)]={'sport':sport,'market':mk,'checked_at':datetime.now(timezone.utc).isoformat(),'rows':[r for r in diagnostic if r['market']==mk]}
             else:
                 params=self.relay_params(sport,market)
                 q=self.quote(sport,market)

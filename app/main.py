@@ -24,7 +24,7 @@ from .coverage import Coverage, CoverageError
 from .directory import directory
 from .combined import combined_research
 from .propline_review import review as propline_review
-from .price_audit import audit as propline_price_audit
+from .price_audit import audit as propline_price_audit, AuditHistory
 from .advanced import analyze, market_kind, stamp
 from .relay_advanced import analyze_relay
 from .roster import Roster, OPEN_PATH
@@ -427,6 +427,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         return pick(provider).store.recent(limit)
 
     coverage = Coverage()
+    audit_history = AuditHistory()
 
     @app.get('/api/coverage')
     def coverage_status():
@@ -460,7 +461,8 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
                                  selected, leagues, chosen_markets,
                                  timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi)
         result['propline_review']=propline_review(list(base.quotes) if base else [], batches, selected, leagues, chosen_markets, timedelta(seconds=cfg.max_age_seconds))
-        result['propline_price_audit']=propline_price_audit(list(base.quotes) if base else [],batches,selected,leagues,chosen_markets,timedelta(seconds=cfg.max_age_seconds))
+        result['propline_price_audit']=propline_price_audit(list(base.quotes) if base else [],batches,selected,leagues,chosen_markets,timedelta(seconds=cfg.max_age_seconds),history=audit_history)
+        result['propline_audit_history']=audit_history.summary(selected,leagues)
         roster=Roster.load_open(roster_path)
         result['roster_reference_coverage']=roster_coverage(roster)
         narrow={m[6:] for m in (chosen_markets or set()) if m.startswith('relay:') and kind(m[6:])}
@@ -546,6 +548,12 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
     def coverage_markets():
         try: return {'markets':coverage.market_catalog()}
         except Exception: raise HTTPException(502, 'OddsRelay market catalogue unavailable') from None
+
+    @app.post('/api/coverage/propline/catalog')
+    def propline_catalog(sport: str):
+        try: return coverage.prop_catalog(sport)
+        except CoverageError as e: raise HTTPException(400,str(e)) from None
+        except Exception: raise HTTPException(502,'PropLine coverage catalogue unavailable') from None
 
     @app.post('/api/coverage/quote')
     def coverage_quote(sport: str, market: str = 'h2h'):
