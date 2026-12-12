@@ -12,7 +12,7 @@ from .propline import SPORTS, MARKETS, BOOK, KEY, REGION
 
 
 def review(base, batches, selected=None, sports=None, markets=None,
-           max_age=timedelta(minutes=10), now=None, eligible=None):
+           max_age=timedelta(minutes=10), now=None, eligible=None, nfl_matches=None):
     now = now or datetime.now(timezone.utc)
     allowed = lambda b: selected is None or book_id(b) in selected
     known = {s: set(a.values()) for s, a in OTHER_ALIASES.items()}
@@ -110,10 +110,11 @@ def review(base, batches, selected=None, sports=None, markets=None,
             c[src+'_matches']+=1
             for mk,line in shapes & complete(rg):
                 c[src+'_'+mk]+=1
-                # Only the live-tested NHL board, with a complete Ontario-labelled
+                # NHL or independently matched NFL, with a complete Ontario-labelled
                 # reference market. This is format compatibility, not settlement proof.
-                if eligible is not None and src=='oddsapi' and k[1]=='icehockey_nhl':
+                nfl_verified = k[1]=='americanfootball_nfl' and (k[2], *g['sig'][1:], g['start']) in (nfl_matches or set())
+                if eligible is not None and src=='oddsapi' and (k[1]=='icehockey_nhl' or nfl_verified):
                     sides=g['shapes'][(book_id(BOOK),mk,line)]
                     for side,(updated,price) in sides.items():
                         eligible.add((k[1],k[2],mk,line,side,updated,price))
-    return {'leagues':[dict(league=s,**dict(c)) for s,c in sorted(counts.items())], 'rejections':dict(rejected), 'settlement':'Not verified across feeds; eligible NHL shapes may enter conditional research only'}
+    return {'leagues':[dict(league=s,**dict(c)) for s,c in sorted(counts.items())], 'rejections':dict(rejected), 'settlement':'Not verified across feeds; eligible NHL and independently matched NFL shapes may enter conditional research only'}

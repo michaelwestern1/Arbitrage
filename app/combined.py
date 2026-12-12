@@ -218,14 +218,14 @@ def convert_outcome(r,league,home,away,market,source=None):
     if t not in (home,away): return None
     return t,p
 
-def combined_research(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(minutes=10),now=None,min_roi=0):
+def combined_research(base,batches,selected=None,sports=None,markets=None,max_age=timedelta(minutes=10),now=None,min_roi=0,nfl_matches=None):
     now=now or datetime.now(timezone.utc)
     allowed=lambda b: selected is None or book_id(b) in selected
     # Lazy import avoids a cycle: the review uses these normalization helpers.
     from .propline_review import review
     prop_eligible=set()
     if any(b.get('provider')=='propline' for b in batches):
-        review(base,batches,selected,sports,markets,max_age,now,eligible=prop_eligible)
+        review(base,batches,selected,sports,markets,max_age,now,eligible=prop_eligible,nfl_matches=nfl_matches)
     groups={}; rejected=0; reasons=Counter(); exclusions=Counter(); reject_counts=Counter(); reject_samples=defaultdict(list)
     league_diagnostics=Counter(); nba_fixtures=nba_fixture_index(base,now)
     def add_event(source,eid,league,h,a,start,name):
@@ -252,10 +252,10 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
             b=r.get('book',''); region=r.get('region','')
             if source=='propline':
                 if (b!=PROP_BOOK or r.get('book_key')!=PROP_KEY or region!=PROP_REGION
-                    or r.get('sport')!='icehockey_nhl' or r.get('competition')!='icehockey_nhl'
+                    or r.get('sport') not in ('icehockey_nhl','americanfootball_nfl') or r.get('competition')!=r.get('sport')
                     or r.get('subject') or r.get('player_id') or r.get('player_name')
                     or r.get('period') is not None or r.get('team') is not None):
-                    exclusions['PropLine outside validated NHL scope']+=1; continue
+                    exclusions['PropLine board or league outside eligible scope']+=1; continue
                 if isinstance(r.get('odds'),bool) or not isinstance(r.get('odds'),(int,float)):
                     exclusions['PropLine invalid price']+=1; continue
             league, mapping=resolve_league(r,source,nba_fixtures)
@@ -286,6 +286,8 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
                 eh,ea=teams_from_name(str(r.get('event_name') or ''))
                 if not po or (team(eh,league),team(ea,league))!=(ph,pa) or not r.get('event_id') or (mk=='h2h' and r.get('point') is not None):
                     exclusions['PropLine invalid fixture or outcome']+=1; continue
+                if league=='americanfootball_nfl' and (str(eid),ph,pa,start) not in (nfl_matches or set()):
+                    exclusions['PropLine NFL fixture lacks current independent match']+=1; continue
                 side,line=po
                 if mk=='spreads' and side==pa and line is not None: line=-line
                 if (league,str(eid),mk,line,side,updated,r['odds']) not in prop_eligible:

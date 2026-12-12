@@ -82,16 +82,19 @@ class FixtureReference:
         finally: self.lock.release()
     def status(self,now=None):
         now=now or datetime.now(timezone.utc)
-        s=self.snapshot
+        return self._status(self.snapshot,now)
+    def _status(self,s,now):
         valid=bool(s and timedelta(0)<=now-s['source_updated_at']<=MAX_AGE and timedelta(0)<=now-s['checked_at']<=timedelta(hours=24))
         return {'state':'current' if valid else 'stale' if s else 'not loaded',
                 'fixtures':sum(r[2]>now for r in s['records'].values()) if valid else 0,
                 'checked_at':s['checked_at'].isoformat() if s else None,
                 'source_updated_at':s['source_updated_at'].isoformat() if s else None,
                 'skipped':s['skipped'] if s else 0,'source':URL,'attribution':ATTRIBUTION}
-    def review(self,batches,now=None):
+    def evaluate(self,batches,now=None):
+        """Return public counts plus exact fixture identities for this evaluation."""
         now=now or datetime.now(timezone.utc)
-        status=self.status(now)
+        snapshot=self.snapshot
+        status=self._status(snapshot,now)
         groups=defaultdict(set)
         for b in batches:
             if b.get('provider')!='propline': continue
@@ -102,8 +105,8 @@ class FixtureReference:
                     groups[str(eid)].add((team(r.get('home',''),LEAGUE),team(r.get('away',''),LEAGUE),start))
         counts=Counter()
         counts['observed']=len(groups)
-        if status['state']!='current': return dict(status,**counts)
-        ref=self.snapshot['records']; matches={}
+        if status['state']!='current': return dict(status,**counts), set()
+        ref=snapshot['records']; matches={}
         for eid,variants in groups.items():
             if len(variants)!=1: counts['ambiguous']+=1; continue
             h,a,start=next(iter(variants))
@@ -112,5 +115,11 @@ class FixtureReference:
             elif near: counts['ambiguous']+=1
             else: counts['unmatched']+=1
         reverse=Counter(matches.values())
-        for rid in matches.values(): counts['matched' if reverse[rid]==1 else 'ambiguous']+=1
-        return dict(status,**counts)
+        confirmed=set()
+        for eid,rid in matches.items():
+            counts['matched' if reverse[rid]==1 else 'ambiguous']+=1
+            if reverse[rid]==1: confirmed.add((eid,*next(iter(groups[eid]))))
+        return dict(status,**counts), confirmed
+
+    def review(self,batches,now=None):
+        return self.evaluate(batches,now)[0]
