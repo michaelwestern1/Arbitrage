@@ -64,7 +64,7 @@ def test_comparison_details_deferred_and_export():
         page.get_by_text('Eligible price coverage by book, league and market (1 rows)').wait_for()
         with page.expect_download() as info:
             page.get_by_text('Download diagnostic report',exact=True).click()
-        assert info.value.suggested_filename=='arbcanada-v50-diagnostics.json'
+        assert info.value.suggested_filename=='arbcanada-v51-diagnostics.json'
         browser.close()
 
 

@@ -57,6 +57,6 @@ def test_browser_record_filters_and_paging_are_local():
         page.locator('#olSearch').fill('Away');assert page.locator('#olPriceTable tbody tr').count()==50
         assert '-110' in page.locator('#olPriceTable').inner_text()
         with page.expect_download() as info: page.locator('#oddslinkExport').click()
-        assert info.value.suggested_filename=='arbcanada-v50-oddslink-validation.json'
+        assert info.value.suggested_filename=='arbcanada-v51-oddslink-validation.json'
         assert page.evaluate('window.calls.filter(x=>x.includes("oddslink")).length')==1
         browser.close()

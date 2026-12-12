@@ -86,6 +86,25 @@ def parse_relay(data):
                         out.append(r)
     return out
 
+
+def stx_coverage(data):
+    """Count exact exchange board keys only, never emit exchange price rows."""
+    boards = markets = outcomes = 0
+    fixtures = set()
+    for event in data.get('data', []):
+        for book in event.get('bookmakers', []):
+            if book.get('key') != 'stx_ca':
+                continue
+            boards += 1
+            fid = event.get('id') or event.get('event_id')
+            if isinstance(fid, (str, int)) and not isinstance(fid, bool):
+                fixtures.add(str(fid))
+            for market in book.get('markets', []):
+                markets += 1
+                outcomes += len(market.get('outcomes', []))
+    return {'boards': boards, 'fixtures_with_id': len(fixtures), 'markets': markets,
+            'raw_outcomes': outcomes, 'status': 'exchange audit only'}
+
 class Coverage:
     def __init__(self, cache_path=None):
         self.keys={'pingodds':os.getenv('PINGODDS_API_KEY',''),'oddsrelay':os.getenv('ODDSRELAY_KEY',''),'propline':os.getenv('PROPLINE_API_KEY','')}
@@ -213,6 +232,7 @@ class Coverage:
                 page_status='more pages reported' if partial else ('page limit reached; completeness unknown' if page_events>=params['limit'] else 'no next cursor reported')
             summary={'fetched_at':datetime.now(timezone.utc).isoformat(),'books':sorted({r['book'] for r in rows}),'prices':len(rows),'events':len({(r['event_name'],r['commence']) for r in rows}),'partial':partial,'page_status':page_status,'page_events':page_events,'sport':sport,'market':market,'quota':self.quotas.get(p)}
             if billing is not None: summary['billing']=billing
+            if p=='oddsrelay': summary['stx_audit']=stx_coverage(data)
             result={'summary':summary,'rows':rows}; self.snapshots[p]=result
             # Broad snapshots replace narrower ones for the same provider/league, to avoid double-counting.
             if market=='all':

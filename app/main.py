@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from arbcanada.engine import Arb, MarketView, Quote, find_arbs, market_views
 
 from .config import Config
-from .oddslink_audit import OddsLinkAudit
+from .oddslink_audit import OddsLinkAudit, BOOKS as ODDSLINK_BOOKS
 from .sources import CreditsLow, DemoSource, LiveSource, PapiSource
 from .store import Store
 from .cache_io import atomic_json
@@ -319,7 +319,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         finally:
             stop.set()
 
-    app = FastAPI(title="ArbCanada V50", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V51", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -369,8 +369,16 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
     def oddslink_status():
         return oddslink.status()
 
+    @app.get('/api/oddslink/summary')
+    def oddslink_summary():
+        report = oddslink.last or {}
+        return {'configured': bool(oddslink.key), 'running': oddslink.lock.locked(),
+                'checked_at': report.get('checked_at'), 'account': report.get('account', {}),
+                'rows': report.get('rows', []), 'errors': report.get('errors', []),
+                'stored_records': len(report.get('price_rows', []))}
+
     @app.post('/api/oddslink/validation')
-    def oddslink_validate(request: Request):
+    def oddslink_validate(request: Request, summary_only: bool = False):
         if request.headers.get('X-Arb-Request') != '1':
             raise HTTPException(403, 'Missing same-origin request header')
         if not oddslink.key:
@@ -382,7 +390,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
                 raise HTTPException(429, 'Wait at least 60 seconds between validation runs')
             oddslink.next_run = monotonic() + 60
             oddslink.last = oddslink.run()
-            return oddslink.last
+            return oddslink_summary() if summary_only else oddslink.last
         finally:
             oddslink.lock.release()
 
@@ -489,7 +497,25 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             observed['oddsapi'] = [(q.book, 'Ontario-labelled' if classify_book(q.book,'oddsapi')['region']=='ontario' else 'Simulated', q.updated, q.commence) for q in sc.quotes if classify_book(q.book,'oddsapi')['region'] in ('ontario','demo')]
         for (p, _, _), snap in list(coverage.batches.items()):
             observed.setdefault(p, []).extend((r['book'],r['region'],r.get('updated'),r.get('commence')) for r in snap['rows'])
-        return {'books': directory({'oddsapi':'oddsapi' in scanners, **{p:bool(k) for p,k in coverage.keys.items()}},observed,max_age=timedelta(seconds=cfg.max_age_seconds))}
+        books = directory({'oddsapi':'oddsapi' in scanners, **{p:bool(k) for p,k in coverage.keys.items()}},observed,max_age=timedelta(seconds=cfg.max_age_seconds))
+        # Summary-only audit metadata: never add OddsLink prices to observed research rows.
+        if oddslink.key:
+            report = oddslink.last or {}
+            by_name = {name.lower().replace(' ', ''): key for key, name in ODDSLINK_BOOKS.items()}
+            for book in books:
+                key = by_name.get(book['name'].lower().replace(' ', ''))
+                if key:
+                    count = sum(r['outcomes'] for r in report.get('rows', []) if r['key'] == key)
+                    book['sources']['oddslink'] = {'configured': True, 'returned': count > 0,
+                        'audit_only': True, 'region': 'Region unverified; audit only', 'audit_outcomes': count,
+                        'freshness': {}}
+        if coverage.keys.get('oddsrelay'):
+            stx = next((b for b in books if b['id'] == 'stx'), None)
+            if stx:
+                counts = [v['summary'].get('stx_audit', {}) for (p, _, _), v in list(coverage.batches.items()) if p == 'oddsrelay']
+                stx['sources']['oddsrelay'] = {'configured': True, 'returned': any(x.get('boards', 0) for x in counts),
+                    'audit_only': True, 'region': 'Exchange catalogue; coverage unverified', 'freshness': {}}
+        return {'books': books}
 
     @app.get('/api/roster/status')
     def roster_status():
