@@ -24,6 +24,7 @@ from .coverage import Coverage, CoverageError
 from .directory import directory
 from .combined import combined_research
 from .propline_review import review as propline_review
+from .price_audit import audit as propline_price_audit
 from .advanced import analyze, market_kind, stamp
 from .relay_advanced import analyze_relay
 from .roster import Roster, OPEN_PATH
@@ -459,6 +460,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
                                  selected, leagues, chosen_markets,
                                  timedelta(seconds=cfg.max_age_seconds), min_roi=min_roi)
         result['propline_review']=propline_review(list(base.quotes) if base else [], batches, selected, leagues, chosen_markets, timedelta(seconds=cfg.max_age_seconds))
+        result['propline_price_audit']=propline_price_audit(list(base.quotes) if base else [],batches,selected,leagues,chosen_markets,timedelta(seconds=cfg.max_age_seconds))
         roster=Roster.load_open(roster_path)
         result['roster_reference_coverage']=roster_coverage(roster)
         narrow={m[6:] for m in (chosen_markets or set()) if m.startswith('relay:') and kind(m[6:])}
@@ -556,9 +558,9 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             raise HTTPException(502, 'Could not quote provider request') from None
 
     @app.post('/api/coverage/fetch')
-    def coverage_fetch(provider: str, sport: str, market: str = 'h2h', max_tokens: int = Query(0, ge=0, le=50000)):
+    def coverage_fetch(provider: str, sport: str, market: str = 'h2h', max_tokens: int = Query(0, ge=0, le=50000), audit_books: bool = False):
         try:
-            return coverage.fetch(provider, sport, market, max_tokens)
+            return coverage.fetch(provider, sport, market, max_tokens, audit_books=True) if audit_books else coverage.fetch(provider, sport, market, max_tokens)
         except CoverageError as e:
             raise HTTPException(400, str(e)) from None
         except Exception:

@@ -88,7 +88,7 @@ class Coverage:
         self.keys={'pingodds':os.getenv('PINGODDS_API_KEY',''),'oddsrelay':os.getenv('ODDSRELAY_KEY',''),'propline':os.getenv('PROPLINE_API_KEY','')}
         self.lock=threading.Lock(); self.snapshots={}; self.quotas={}; self.batches={}
     def status(self):
-        return {'providers':[{'name':p,'configured':bool(k),'quota':self.quotas.get(p),'snapshot':self.snapshots.get(p,{}).get('summary')} for p,k in self.keys.items()], 'batches':[{'provider':p,**snap['summary']} for (p,_,_),snap in list(self.batches.items())], 'directory':{'oddsapi':ODDS_BOOKS,'pingodds':list(PING_BOOKS.values()),'oddsrelay':RELAY_BOOKS,'propline':[propline.BOOK]}, 'sports':{'pingodds':PING_LEAGUES,'oddsrelay':RELAY_SPORTS,'propline':propline.SPORTS}}
+        return {'providers':[{'name':p,'configured':bool(k),'quota':self.quotas.get(p),'snapshot':self.snapshots.get(p,{}).get('summary')} for p,k in self.keys.items()], 'batches':[{'provider':p,**snap['summary']} for (p,_,_),snap in list(self.batches.items())], 'directory':{'oddsapi':ODDS_BOOKS,'pingodds':list(PING_BOOKS.values()),'oddsrelay':RELAY_BOOKS,'propline':[v[0] for v in propline.AUDIT_BOOKS.values()]}, 'sports':{'pingodds':PING_LEAGUES,'oddsrelay':RELAY_SPORTS,'propline':propline.SPORTS}}
     def get(self,p,path,params):
         base={'pingodds':'https://api.pingodds.com','oddsrelay':'https://api.oddsrelay.io','propline':'https://api.prop-line.com'}[p]
         r=requests.get(base+path,params=params,headers={**({'X-API-Key':self.keys[p]} if p=='propline' else {'Authorization':'Bearer '+self.keys[p]}),'Accept-Encoding':'gzip'},timeout=25,allow_redirects=False)
@@ -121,9 +121,10 @@ class Coverage:
         if not self.lock.acquire(False): raise CoverageError('Provider request already running')
         try: return self.quote(sport,market)
         finally: self.lock.release()
-    def fetch(self,p,sport,market,max_tokens):
+    def fetch(self,p,sport,market,max_tokens,audit_books=False):
         if p not in self.keys or not self.keys[p]: raise CoverageError('Provider key is not configured')
-        if market not in ('h2h','spreads','totals') and not (p=='oddsrelay' and (market=='all' or market.startswith('raw:'))): raise CoverageError('Unsupported market')
+        bulk = p=='propline' and audit_books and bool(market) and set(market.split(','))<=propline.MARKETS and len(market.split(','))==len(set(market.split(',')))
+        if market not in ('h2h','spreads','totals') and not bulk and not (p=='oddsrelay' and (market=='all' or market.startswith('raw:'))): raise CoverageError('Unsupported market')
         if not self.lock.acquire(False): raise CoverageError('Trial request already running')
         try:
             billing=None; page_status='unknown'; page_events=None
@@ -133,8 +134,8 @@ class Coverage:
                 rows=parse_ping(data); partial=False
             elif p=='propline':
                 if sport not in propline.SPORTS: raise CoverageError('Unsupported PropLine league')
-                data=self.get(p,'/v1/sports/'+propline.SPORTS[sport]+'/odds',{'bookmakers':propline.KEY,'markets':market,'max_age':600})
-                rows=propline.parse(data,sport,market); partial=False
+                data=self.get(p,'/v1/sports/'+propline.SPORTS[sport]+'/odds',{'bookmakers':','.join(propline.AUDIT_BOOKS) if audit_books else propline.KEY,'markets':market,'max_age':600})
+                rows=[r for mk in market.split(',') for r in propline.parse(data,sport,mk,audit=True)] if bulk else propline.parse(data,sport,market); partial=False
                 page_events=len(data); page_status='bulk response; live coverage not independently verified'
             else:
                 params=self.relay_params(sport,market)
@@ -168,5 +169,10 @@ class Coverage:
                         kept=[r for r in old['rows'] if r['market'] not in refreshed]
                         if kept: self.batches[k]={**old,'rows':kept}
                         else: self.batches.pop(k,None)
-            self.batches[(p,sport,market)]=result; return result
+            if bulk:
+                for mk in market.split(','):
+                    subset=[r for r in rows if r['market']==mk]
+                    self.batches[(p,sport,mk)]={'summary':{**summary,'market':mk,'prices':len(subset),'books':sorted({r['book'] for r in subset}),'events':len({(r['event_name'],r['commence']) for r in subset})},'rows':subset}
+            else: self.batches[(p,sport,market)]=result
+            return result
         finally: self.lock.release()

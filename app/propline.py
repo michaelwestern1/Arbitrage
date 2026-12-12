@@ -1,4 +1,4 @@
-"""Optional documented PropLine API, restricted to its explicitly Ontario theScore board.
+"""Optional documented PropLine API. Additional boards are audit-only.
 No site scraping, login, geolocation spoofing, or automatic odds requests.
 Docs: https://prop-line.com/docs ; terms: https://prop-line.com/terms
 """
@@ -11,6 +11,23 @@ BOOK='theScore Bet'
 KEY='thescorebet'
 REGION='Provider-described Ontario board; settlement unverified'
 MARKETS={'h2h','spreads','totals'}
+# Exact documented keys only. International or foreign boards are never eligible.
+AUDIT_BOOKS={
+    KEY:(BOOK,REGION),
+    'bet99':('Bet99','Canadian board; province unverified; audit only'),
+    'tonybet':('TonyBet','Canadian board; province unverified; audit only'),
+    'sport888':('888 Sport','Region unverified; audit only'),
+    'ballybet':('Bally Bet','Region unverified; audit only'),
+    'draftkings':('DraftKings','US catalogue; audit only'),
+    'fanduel':('FanDuel','US catalogue; audit only'),
+    'betmgm':('BetMGM','New Jersey board; audit only'),
+    'betrivers':('BetRivers','US catalogue; audit only'),
+    'pinnacle':('Pinnacle','International board; audit only'),
+    'hardrock':('Hard Rock Bet','US board; audit only'),
+    'betvictor':('BetVictor','Region unverified; audit only'),
+    'betway':('Betway','Region unverified; audit only'),
+}
+
 
 def stamp(v):
     if not isinstance(v,str): return None
@@ -23,7 +40,7 @@ def american(v):
     if not math.isfinite(v) or abs(v)<100 or v!=int(v): return None
     return 1+v/100 if v>0 else 1+100/abs(v)
 
-def parse(data,sport,market,now=None):
+def parse(data,sport,market,now=None,audit=False):
     if sport not in SPORTS or market not in MARKETS: raise ValueError('Unsupported PropLine selection')
     if not isinstance(data,list): raise ValueError('Expected an event array from PropLine')
     now=now or datetime.now(timezone.utc)
@@ -35,7 +52,9 @@ def parse(data,sport,market,now=None):
         h,a,eid=e.get('home_team'),e.get('away_team'),e.get('id')
         if not start or start<=now or not isinstance(h,str) or not isinstance(a,str) or not h.strip() or not a.strip() or h==a or not eid: continue
         for b in e.get('bookmakers',[]):
-            if b.get('key')!=KEY: continue
+            key=b.get('key')
+            if key not in (AUDIT_BOOKS if audit else {KEY: (BOOK,REGION)}): continue
+            book,region=AUDIT_BOOKS[key]
             for m in b.get('markets',[]):
                 if m.get('key')!=market or m.get('period') is not None or m.get('team') is not None or m.get('suspended_at') or m.get('suspended'): continue
                 # Full-game totals must have explicit scope, not an omitted team marker.
@@ -54,5 +73,5 @@ def parse(data,sport,market,now=None):
                     elif isinstance(point,bool) or not isinstance(point,(int,float)) or not math.isfinite(point): continue
                     if market=='totals' and name not in ('Over','Under'): continue
                     if market!='totals' and name in ('Over','Under','Draw'): continue
-                    rows.append(dict(book=BOOK,book_key=KEY,event_name=a+' @ '+h,event_id=str(eid),sport=sport,competition=sport,home=h,away=a,market=market,outcome=name,odds=price,point=point,updated=seen.isoformat(),commence=start.isoformat(),region=REGION))
+                    rows.append(dict(book=book,book_key=key,event_name=a+' @ '+h,event_id=str(eid),sport=sport,competition=sport,home=h,away=a,market=market,outcome=name,odds=price,point=point,updated=seen.isoformat(),commence=start.isoformat(),region=region))
     return rows
