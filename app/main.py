@@ -321,7 +321,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         finally:
             stop.set()
 
-    app = FastAPI(title="ArbCanada V55", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V57", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -583,6 +583,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         hit = cached is not None
         compute_ms=0
         boundary_ms=0
+        deadline=None
         if hit:
             result, reviewed = cached
         else:
@@ -593,7 +594,8 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
                                        canada_first=True, review_output=reviewed)
             compute_ms=(perf_counter()-compute_start)*1000
             boundary_start=perf_counter()
-            calculation_cache.put(key, refs, now, next_boundary(base_quotes,batches,now,max_age), (result,reviewed))
+            deadline=next_boundary(base_quotes,batches,now,max_age)
+            calculation_cache.put(key, refs, now, deadline, (result,reviewed))
             boundary_ms=(perf_counter()-boundary_start)*1000
         core_seconds = perf_counter()-started
         if detail:
@@ -610,7 +612,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
                         'oddsrelay_price_audit': propline_price_audit(base_quotes,batches,selected,leagues,chosen_markets,max_age,now=now,history=relay_audit_history,source='oddsrelay'),
                     }
                     audit_history.flush(); relay_audit_history.flush()
-                    audit_calculation_cache.put(key, refs, now, next_boundary(base_quotes,batches,now,max_age), audit)
+                    audit_calculation_cache.put(key, refs, now, deadline if deadline is not None else next_boundary(base_quotes,batches,now,max_age), audit)
                 result.update(audit)
                 result['propline_audit_history']=audit_history.summary(selected,leagues)
                 result['oddsrelay_audit_history']=relay_audit_history.summary(selected,leagues)

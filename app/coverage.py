@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import requests
 from .relay_markets import raw_keys, catalog_keys, kind
 from . import propline
+from .stx_review import inspect_stx
 
 PING_BOOKS = {'fanduel_on':'FanDuel Ontario','ballybet_on':'Bally Bet Ontario','betrivers_on':'BetRivers Ontario','bet99':'BET99','betway':'Betway Ontario','leovegas':'LeoVegas Ontario','proline':'PROLINE+'}
 RELAY_BOOKS = ['Bally Bet US & Canada','BET99','Betano','BetMGM Ontario','BetNova','BetRivers','BetVictor','Betway','bwin Ontario','DAZN Bet','DraftKings Ontario','FanDuel','Neo.bet','NorthStar Bets','Partysports','Play Fallsview','PlayAlberta','PointsBet Ontario','PowerPlay','PROLINE+','Sports Interaction','TonyBet Ontario']
@@ -233,7 +234,9 @@ class Coverage:
                 page_status='more pages reported' if partial else ('page limit reached; completeness unknown' if page_events>=params['limit'] else 'no next cursor reported')
             summary={'fetched_at':datetime.now(timezone.utc).isoformat(),'books':sorted({r['book'] for r in rows}),'prices':len(rows),'events':len({(r['event_name'],r['commence']) for r in rows}),'partial':partial,'page_status':page_status,'page_events':page_events,'sport':sport,'market':market,'quota':self.quotas.get(p)}
             if billing is not None: summary['billing']=billing
-            if p=='oddsrelay': summary['stx_audit']=stx_coverage(data)
+            if p=='oddsrelay':
+                summary['stx_audit']=stx_coverage(data)
+                summary['stx_metadata']=inspect_stx(data, datetime.now(timezone.utc))
             result={'summary':summary,'rows':rows}; self.snapshots[p]=result
             # Broad snapshots replace narrower ones for the same provider/league, to avoid double-counting.
             if market=='all':

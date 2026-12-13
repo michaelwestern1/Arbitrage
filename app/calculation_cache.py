@@ -20,12 +20,20 @@ def next_boundary(base, batches, now, max_age):
             if at is not None and at.tzinfo is not None and now <= at < deadline:
                 # At equality some validation predicates are inclusive. Recompute.
                 deadline = at
+    # Repeated outcomes share timestamps and kickoffs. Deduplicate the input
+    # pairs before boundary arithmetic; no changes to expiry or activation rules.
+    base_pairs = set()
     for q in base:
         u = q.updated if q.updated.tzinfo is not None else None
-        consider(u, q.commence)
+        base_pairs.add((u, q.commence))
+    for updated, start in base_pairs:
+        consider(updated, start)
+    raw_pairs = set()
     for b in batches:
         for r in b.get('rows', []):
-            consider(stamp(r.get('updated')), stamp(r.get('commence')))
+            raw_pairs.add((str(r.get('updated')), str(r.get('commence'))))
+    for updated, start in raw_pairs:
+        consider(stamp(updated), stamp(start))
     return deadline
 
 
