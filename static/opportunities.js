@@ -6,8 +6,13 @@
   const h = React.createElement;
   const mounts = new Map();
 
+  // Local, text-based brand identifiers: no third-party logos, network calls or implied endorsements.
+  const bookMarks={bet365:['365','green'],bet99:['99','green'],betmgm:['MGM','gold'],fanduel:['FD','blue'],draftkings:['DK','green'],pinnacle:['PIN','blue'],caesars:['CZ','gold'],'888sport':['888','slate'],hardrockbet:['HR','purple'],betano:['BA','red'],betrivers:['BR','blue'],betway:['BW','slate'],bwin:['BW','gold'],northstarbets:['NS','blue'],daznbet:['DAZN','slate'],betnova:['BN','red'],neobet:['NEO','purple'],thescorebet:['S','blue'],pointsbet:['PB','red'],sportsinteraction:['SI','blue'],ballybet:['BB','red'],powerplay:['PP','purple'],partysports:['PS','gold'],playfallsview:['PF','gold'],proline:['PL','green'],prolineplus:['PL','green'],tonybet:['TB','green'],betvictor:['BV','blue']};
   function BookLabel({ leg }) {
-    return h('span', {className:'book-chip'}, String(leg.book).replace(' (CA - ON)', ''));
+    const name=String(leg.book).replace(' (CA - ON)', '');
+    const key=name.replace(/(?:\s+(?:Ontario|CA))+$/i,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+    const [mark,tone]=bookMarks[key]||[name.replace(/[^a-z0-9]/gi,'').slice(0,3).toUpperCase()||'—','slate'];
+    return h('span',{className:'book-chip'},h('span',{className:'book-mark','data-tone':tone,'aria-hidden':'true'},mark),h('span',null,name));
   }
 
   function PriceSide({ leg, conditional, api }) {

@@ -1,3 +1,13 @@
+# V68 — Simplified dashboard
+
+OddsLink is a persistent scan-provider selection (from V67). Settings and technical metadata are grouped in the collapsed diagnostics panel. Local text-based sportsbook identifiers require no external logos. The Low hold tab is a descriptive view of already returned fresh comparisons with nonnegative combined implied margins; it uses the same stored comparison endpoints and does not fetch odds. It is limited to the existing returned sample and does not measure bookmaker-specific hold. Existing provider requests, data eligibility and calculations are unchanged. React is still the bundled runtime; npm registry access was unavailable, so a Vite migration is not included. Promo-specific calculations are not implemented.
+
+# V67 — Unified scan-provider selection
+
+- OddsLink is now a persistent option in the Scan providers picker, enabled by default when upgrading from the old one-shot checkbox. It can be disabled there; subsequent scans preserve that setting. PingOdds is shown when configured.
+- Selection alone does not fetch odds. Manual scans retain the confirmation and cost estimate, including up to three allowance-counted OddsLink requests for its fixed NHL/NBA/NFL snapshot of all five books. The existing account-usage check is separate.
+- No changes to provider ingestion, research calculations, eligibility, calculator, or standalone portfolio demo. Nine focused offline regression tests passed; the entire suite and live deployment were not retested.
+
 # V62 — React results UI and streamlined dashboard
 
 V62 is a presentation-layer update based on V61 (which retained V60 live scan behavior and added optional OddsRelay pause and a portfolio demo). Existing Python/FastAPI APIs, provider requests, normalization, comparison algorithms, eligibility rules, API budgets and editable calculator are unchanged.
