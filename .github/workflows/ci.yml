@@ -26,6 +26,7 @@ jobs:
           chrome=$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')
           test -x "$chrome"
           sudo ln -sf "$chrome" /usr/local/bin/chromium
+      - run: python scripts/build_portfolio_demo.py --check
       - run: python -m pytest -q -ra
       - run: python scripts/benchmark_cache.py --rounds 5 --records 60000 --output benchmark.json
       - uses: actions/upload-artifact@v4

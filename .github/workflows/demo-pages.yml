@@ -17,6 +17,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify self-contained demo build
+        run: python scripts/build_portfolio_demo.py --check
       - name: Stage only the standalone synthetic demo
         run: |
           mkdir -p portfolio-site

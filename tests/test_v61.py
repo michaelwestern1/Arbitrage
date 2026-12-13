@@ -26,15 +26,16 @@ def test_demo_and_optional_relay_toggle(tmp_path):
         page=browser.new_page();requests=[]
         page.on('request',lambda req:requests.append(req.url))
         page.set_content((root/'static/demo.html').read_text())
-        assert page.locator('#raw').inner_text()=='8'
-        assert page.locator('#accepted').inner_text()=='3'
+        assert page.locator('#raw').inner_text()=='14'
+        assert page.locator('#accepted').inner_text()=='9'
         assert page.locator('#excluded').inner_text()=='5'
+        page.get_by_role('button',name='All records',exact=True).click()
         page.locator('#state').select_option('excluded')
         assert page.locator('#rows tr').count()==5
         page.locator('#provider').select_option('Demo Alpha')
         assert page.locator('#rows tr').count()==1
         page.locator('#refresh').click()
-        assert 'snapshot 2' in page.locator('#snapshot').inner_text()
+        pw.expect(page.locator('#snapshot')).to_contain_text('snapshot 2')
         assert not requests
         browser.close()
 

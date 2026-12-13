@@ -8,7 +8,7 @@ ArbCanada is a full-stack application that combines sports odds snapshots from m
 
 ![ArbCanada browser-only portfolio demo using fictional data](docs/demo-preview.png)
 
-*Screenshot of the working standalone demo. No live odds or API keys are used.*
+*Actual browser screenshot of the standalone React demo. All teams, providers and odds are fictional.*
 
 ## Project highlights
 
@@ -31,7 +31,9 @@ The catalogue count is configured coverage, not guaranteed live availability. Th
 
 ## Try the demo — no API keys required
 
-**[Open the standalone demo source](static/demo.html)** — download the HTML file and open it in any modern browser. It works offline, with fictional data, without installing anything. GitHub displays the source rather than running HTML files directly; see [publishing a hosted demo](#publish-a-hosted-demo) for a clickable website.
+**[Download the standalone demo HTML](static/demo.html)** and open it in a modern browser, or visit the GitHub Pages site listed in this repository’s **Settings → Pages** after publishing. No installation or API keys required.
+
+The portfolio dashboard mirrors the live interface’s layout with three fictional leagues, provider filters, sample market comparisons, editable decimal odds, simulated scan progress and collapsed validation diagnostics. It runs locally using bundled React and JavaScript; it makes no provider or backend requests. Sample comparisons are illustrative, not live opportunities.
 
 To run the Python application locally (macOS/Linux), open a terminal in the project folder:
 
@@ -48,7 +50,7 @@ Open [http://127.0.0.1:8000/demo](http://127.0.0.1:8000/demo). The standalone de
 
 | Layer | Technology |
 | --- | --- |
-| Frontend | React 16 results components, JavaScript controller, responsive CSS |
+| Frontend | React 16 results components and standalone demo, JavaScript controller, responsive CSS |
 | Backend | Python, FastAPI, REST API adapters |
 | Storage | SQLite, atomic JSON snapshot cache |
 | Testing | Pytest, Playwright |
@@ -68,6 +70,7 @@ Live mode requires your own provider accounts and API keys. It is not needed to 
 ```bash
 python -m pip install -r requirements-ci.txt
 python -m playwright install chromium
+python scripts/build_portfolio_demo.py --check
 python -m pytest -q -ra
 python scripts/benchmark_cache.py --records 60000 --rounds 7
 ```
@@ -79,9 +82,11 @@ Run tests in a clean checkout with no live credentials or `.env`. Browser tests 
 1. Before publishing, check tracked files and Git history for secrets, private snapshots, databases and account information. Review provider terms and data licensing.
 2. In GitHub, select **Settings → Pages → Build and deployment → Source → GitHub Actions**.
 3. Under **Actions**, choose **Publish synthetic portfolio demo → Run workflow**.
-4. Open the resulting Pages URL, verify the demo, and add that URL to the top of this README and your portfolio.
+4. Open the resulting Pages URL, verify the demo, and add that URL to the top of this README and your portfolio. If Pages is already enabled, simply rerun the workflow after pushing this update.
 
-The workflow publishes only the standalone fictional-data HTML file, not the live API or private data. Pages availability depends on repository visibility and account plan. A hosted demo URL has not yet been verified.
+The workflow publishes only the standalone fictional-data HTML file, not the live API or private data. Pages availability depends on repository visibility and account plan. The exact hosted URL is repository-specific; copy it from the successful deployment rather than guessing it.
+
+To edit the standalone demo, modify `portfolio/demo.template.html`, run `python scripts/build_portfolio_demo.py`, and commit both the template and generated HTML. The build uses the existing vendored React runtime without npm or CDN access.
 
 ## Limitations
 

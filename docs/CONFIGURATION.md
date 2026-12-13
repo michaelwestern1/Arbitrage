@@ -2,7 +2,7 @@
 
 ## Credentials and modes
 
-The standalone `static/demo.html` requires no keys or backend. For local server demo mode, use the commands in the [README](../README.md#try-the-demo--no-api-keys-required).
+The standalone `static/demo.html` requires no keys or backend. It includes the React dashboard, fictional fixtures, sample calculator and simulated scan progress. To update an existing Pages deployment, push the changes and rerun the Publish synthetic portfolio demo workflow. For local server demo mode, use the commands in the [README](../README.md#try-the-demo--no-api-keys-required).
 
 Live credentials must come from your own authorized provider accounts. Configuration is read from the process environment or a local `.env` file; process environment values take precedence. Keep secrets on the server, never in JavaScript or public repositories.
 
