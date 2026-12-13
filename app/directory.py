@@ -46,11 +46,15 @@ def directory(configured, observed, now=None, max_age=timedelta(minutes=10)):
     def add(name, source, actual=False, region=None, updated=None, commence=None):
         k = book_id(name)
         if k not in result and not (actual and region == 'Simulated' and name.lower().startswith('demo book ')): return
-        entry = result.setdefault(k, {'id':k,'name':name.replace(' (CA - ON)',''), 'sources':{},'listed_ontario':False})
+        entry = result.get(k)
+        if entry is None:
+            entry = result[k] = {'id':k,'name':name.replace(' (CA - ON)',''), 'sources':{},'listed_ontario':False}
         if k == 'neobet': entry['name']='NeoBet'
         if k == 'proline': entry['name']='PROLINE+'
         if k == 'ballybet': entry['name']='Bally Bet'
-        item = entry['sources'].setdefault(source, {'configured':bool(configured.get(source)), 'returned':False,'names':[], 'freshness':{'stored':0,'fresh':0,'stale':0,'future':0,'missing_time':0,'started':0,'unknown_start':0,'latest_update':None}, 'region':region or ('Ontario-labelled catalogue' if source=='oddsapi' else 'Provider-described Ontario board' if source=='propline' else 'Canadian catalogue; verify province')})
+        item = entry['sources'].get(source)
+        if item is None:
+            item = entry['sources'][source] = {'configured':bool(configured.get(source)), 'returned':False,'names':[], 'freshness':{'stored':0,'fresh':0,'stale':0,'future':0,'missing_time':0,'started':0,'unknown_start':0,'latest_update':None}, 'region':region or ('Ontario-labelled catalogue' if source=='oddsapi' else 'Provider-described Ontario board' if source=='propline' else 'Canadian catalogue; verify province')}
         if actual:
             item['returned']=True
             if name not in item['names']: item['names'].append(name)

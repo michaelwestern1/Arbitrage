@@ -54,14 +54,17 @@ class CalculationCache:
                 self.entries.pop(identity, None)
                 return None
             self.entries.move_to_end(identity)
-            return deepcopy(result)
+        # The stored value is private and never mutated. Copy outside the lock
+        # so another request can look up a different key concurrently.
+        return deepcopy(result)
 
     def put(self, key, refs, now, deadline, result):
         if deadline <= now:
             return
         identity = (key, tuple(id(x) for x in refs))
+        snapshot = deepcopy(result)
         with self.lock:
-            self.entries[identity] = (tuple(refs), now, deadline, deepcopy(result))
+            self.entries[identity] = (tuple(refs), now, deadline, snapshot)
             self.entries.move_to_end(identity)
             while len(self.entries) > self.capacity:
                 self.entries.popitem(last=False)
