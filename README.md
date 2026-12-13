@@ -1,35 +1,39 @@
 # ArbCanada
 
-**Canadian sports data analytics · React / JavaScript · Python / FastAPI · SQLite**
+**Canadian sports data analytics platform**
 
-A personal full-stack engineering project that ingests heterogeneous sports odds snapshots, normalizes event identities and market data, validates freshness, and presents conditional mathematical comparisons. The project does not place bets or guarantee returns. Regional provenance, market settlement and actual availability are not independently established for all sources.
+React · JavaScript · Python · FastAPI · SQLite
 
-![Actual browser screenshot of the standalone synthetic portfolio demo](docs/demo-preview.png)
+ArbCanada is a full-stack application that combines sports odds snapshots from multiple REST APIs, matches events across providers, and displays conditional mathematical comparisons in an interactive dashboard. It was built to explore data integration, reliability, caching and API resource management.
 
-*The screenshot is from the working browser-only demo, not a design mockup. All its records are fictional.*
+![ArbCanada browser-only portfolio demo using fictional data](docs/demo-preview.png)
 
-## Explore the project
+*Screenshot of the working standalone demo. No live odds or API keys are used.*
 
-- [Architecture and engineering decisions](docs/ARCHITECTURE.md)
-- [Performance benchmark results and methodology](docs/BENCHMARKS.md)
-- [Synthetic portfolio demo](static/demo.html) — open the file in a browser, or use the optional GitHub Pages workflow described below.
-- [Historical changelog](docs/CHANGELOG.md) — prior versions and original deployment instructions; older statements are historical, not current guarantees.
+## Project highlights
 
-## Engineering highlights
-
-| Area | Implementation |
+| Metric | Result |
 | --- | --- |
-| Frontend | React results components, existing JavaScript controller, responsive CSS, editable calculator |
-| APIs | FastAPI service and source adapters for The Odds API, OddsRelay, PropLine and OddsLink |
-| Data processing | Conservative fixture matching, source attribution, timestamp validation, canonical sportsbook identities and complete-market checks |
-| Persistence | SQLite history and atomic JSON snapshot writes with bounded serialization reuse |
-| Reliability | Explicit API budgets, on-demand provider requests, time-sensitive calculation cache, exception diagnostics |
-| Testing | Pytest unit and integration tests; Playwright browser regression tests |
-| Deployment | Existing Python service on Render; isolated static portfolio demo can be published with GitHub Pages |
+| Core data providers | 4 REST API integrations |
+| Sportsbook catalogue | 27 research-enabled identities |
+| Data processing | 34,240 comparable price records in one observed scan |
+| Cache serialization | 85.7% lower median latency in an offline benchmark |
 
-The configured catalogue contains 27 research-enabled sportsbook identities plus STX audit coverage, not a promise of simultaneous live data. Betinia Denmark has a separate audit path. The current UI uses locally bundled React 16 for the results view; the rest of the dashboard is vanilla JavaScript. A full modern React migration is a planned refactor, not a completed feature.
+The catalogue count is configured coverage, not guaranteed live availability. The benchmark used 60,000 synthetic records over seven iterations (65.48 ms vs. 9.36 ms); it measures a local cache component, not total scan speed. [Benchmark methodology and results](docs/BENCHMARKS.md).
 
-## Run locally without credentials
+## Features
+
+- Responsive dashboard with React results components, filters and an editable calculator.
+- Multi-provider data ingestion, event matching and normalized market records.
+- Timestamp validation, source attribution, deduplication and expiration safeguards.
+- Atomic snapshot caching, SQLite history and API budget controls.
+- Automated backend and browser tests with a GitHub Actions CI workflow.
+
+## Try the demo — no API keys required
+
+**[Open the standalone demo source](static/demo.html)** — download the HTML file and open it in any modern browser. It works offline, with fictional data, without installing anything. GitHub displays the source rather than running HTML files directly; see [publishing a hosted demo](#publish-a-hosted-demo) for a clickable website.
+
+To run the Python application locally (macOS/Linux), open a terminal in the project folder:
 
 ```bash
 python3 -m venv .venv
@@ -38,7 +42,26 @@ python -m pip install -r requirements.txt
 ARB_MODE=demo ARB_AUTO_SCAN=0 ARB_REQUIRE_AUTH=0 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open `http://127.0.0.1:8000/demo` for the synthetic portfolio demonstration. The standalone `static/demo.html` also works directly from disk, without Python or network access. It illustrates the pipeline with fictional fixtures; it is not the live Python engine or a demonstration of profits.
+Open [http://127.0.0.1:8000/demo](http://127.0.0.1:8000/demo). The standalone demo illustrates the data pipeline and is separate from the live Python engine.
+
+## Architecture and tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | React 16 results components, JavaScript controller, responsive CSS |
+| Backend | Python, FastAPI, REST API adapters |
+| Storage | SQLite, atomic JSON snapshot cache |
+| Testing | Pytest, Playwright |
+| Deployment | Render; optional GitHub Pages for the isolated demo |
+| CI | GitHub Actions |
+
+[Architecture diagram and design decisions](docs/ARCHITECTURE.md) · [Changelog](docs/CHANGELOG.md)
+
+The frontend uses an incremental React migration; a complete modern React/Vite rewrite is not yet implemented.
+
+## Live mode (optional)
+
+Live mode requires your own provider accounts and API keys. It is not needed to review the project. See the [private configuration guide](docs/CONFIGURATION.md) for environment variable names, local setup and Render deployment. No personal keys are included in this repository. Never commit a populated `.env` file or share live credentials with reviewers.
 
 ## Testing and benchmarking
 
@@ -49,25 +72,17 @@ python -m pytest -q -ra
 python scripts/benchmark_cache.py --records 60000 --rounds 7
 ```
 
-Browser tests discover Chromium through `chromium` or `google-chrome` on PATH. Install one or link the executable printed by `python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()'` into a directory on PATH. Otherwise browser tests skip. Run tests with no live provider credentials; some integration tests deliberately enable startup scanning against mocked sources, so do not override `ARB_AUTO_SCAN=0` in the test environment. The CI workflow installs a browser and runs the suite plus the benchmark on pushes and pull requests.
+Run tests in a clean checkout with no live credentials or `.env`. Browser tests require `chromium` or `google-chrome` on PATH; otherwise they skip. See the [configuration guide](docs/CONFIGURATION.md#browser-tests) for browser setup. The CI workflow installs Chromium and runs the offline regression suite and benchmark on pushes and pull requests.
 
-## Publish a recruiter-safe demo
+## Publish a hosted demo
 
-1. Push the project to GitHub after verifying `.env`, API keys, private snapshots, account data and databases are absent from tracked files and commit history. Review the code and provider terms before making any repository public.
-2. In the repository, open **Settings → Pages → Build and deployment → Source → GitHub Actions**.
-3. In **Actions**, choose **Publish synthetic portfolio demo → Run workflow**. The manual workflow publishes only the standalone fictional-data HTML page, not the backend, environment, caches or live results.
-4. Copy the resulting Pages URL into your portfolio/README after checking it. GitHub Pages availability depends on repository visibility and account plan.
+1. Before publishing, check tracked files and Git history for secrets, private snapshots, databases and account information. Review provider terms and data licensing.
+2. In GitHub, select **Settings → Pages → Build and deployment → Source → GitHub Actions**.
+3. Under **Actions**, choose **Publish synthetic portfolio demo → Run workflow**.
+4. Open the resulting Pages URL, verify the demo, and add that URL to the top of this README and your portfolio.
 
-No public deployment or GitHub workflow execution is claimed by this package; those occur after you push and enable Pages. Keep the live Render service protected by authentication and continue using manual scans. Do not give recruiters live credentials.
+The workflow publishes only the standalone fictional-data HTML file, not the live API or private data. Pages availability depends on repository visibility and account plan. A hosted demo URL has not yet been verified.
 
-## Existing live deployment
+## Limitations
 
-The V63 portfolio package preserves V62 application logic, assets and Render configuration. The interface continues to identify itself as V62 because the live application is unchanged. No new provider keys, dependencies or scan changes are required for Render. The additional `requirements-ci.txt` is used only for development/testing. Local `.env` and database files are not shipped. Free Render storage can be ephemeral. See the [historical deployment notes](docs/CHANGELOG.md#upgrade-an-existing-v9-github--render-deployment) for existing configuration; never commit secrets.
-
-## Scope and limitations
-
-- Conditional results are not confirmed Ontario offers or profits; sample matches do not establish jurisdiction or settlement compatibility.
-- STX and the Danish Betinia feed remain audit-only.
-- The project is a personal prototype, not an audited multi-user financial system. Data licensing and API limits apply.
-- The synthetic benchmark measures a local cache component, not live API latency or end-to-end performance.
-- Modern React/Vite migration remains outstanding; see the architecture notes for the proposed sequence.
+Personal engineering prototype, not an audited financial system. Conditional comparisons are not confirmed Ontario offers or realized profits. Regional provenance, settlement and availability are not independently established for all sources. STX and Betinia Denmark remain audit-only. The application does not place bets or guarantee returns. API limits and data licensing apply.
