@@ -23,13 +23,25 @@ def test_portfolio_demo_filters_and_calculator():
         assert page.locator('#rows tr').count() == 1
         page.get_by_role('button', name='Calculator', exact=True).click()
         assert page.get_by_role('dialog').is_visible()
+        assert page.locator('#odds-0').input_value() == '+108'
+        assert page.locator('#odds-1').input_value() == '+104'
+        assert page.locator('#profit').inner_text() == '$2.98'
         initial = page.locator('#calc-summary').inner_text()
-        page.locator('#odds-0').fill('2.10')
+        page.locator('#odds-0').fill('+109')
         assert page.locator('#calc-summary').inner_text() != initial
         page.locator('#odds-0').fill('0')
         assert 'Enter valid' in page.locator('#calc-summary').inner_text()
         page.get_by_role('button', name='Reset sample odds').click()
         assert page.locator('#calc-summary').inner_text() == initial
+        page.locator('#amount').fill('200')
+        assert '$200.00' in page.locator('#calc-summary').inner_text()
+        page.locator('#stake-0').fill('50')
+        assert page.locator('#stake-0').input_value() == '50'
+        assert page.locator('#amount').input_value() == '100.98'
+        page.locator('#round').check()
+        assert page.locator('#stake-1').input_value() == '51'
+        page.locator('#odds-1').fill('-200')
+        assert 'No positive hypothetical return' in page.get_by_role('dialog').inner_text()
         page.keyboard.press('Escape')
         assert not page.get_by_role('dialog').count()
         assert page.get_by_role('button', name='Calculator', exact=True).evaluate('(el) => el === document.activeElement')

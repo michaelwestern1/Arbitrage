@@ -39,7 +39,7 @@ The diagram is a conceptual data-flow view. Not every route writes history or pa
 - **Cache boundaries:** cached calculations must expire at time-sensitive boundaries. Snapshot row lists are replaced, not mutated, allowing safe serialization reuse. Atomic replacement avoids partially written JSON.
 - **Cost visibility:** scans are explicit and subject to provider budgets. Stored snapshots are used for diagnostics and filtering without additional odds requests.
 - **Incremental frontend:** a React results island avoids rewriting working scan logic. This creates a mixed runtime and is not equivalent to a full SPA.
-- **Portfolio isolation:** the static demo models validation and sample market comparisons using fictional records, with a separate reactive calculator and simulated scan progress. It does not call or expose the live service. The single-file build embeds the existing MIT-licensed React runtime and uses a restrictive content security policy; no external resources are needed.
+- **Portfolio isolation:** the static demo models validation and sample market comparisons using fictional records, with a reactive American-odds calculator using the live calculator’s rounding and allocation functions, and simulated scan progress. It does not call or expose the live service. The single-file build embeds the existing MIT-licensed React runtime and uses a restrictive content security policy; no external resources are needed.
 
 ## Proposed modern React migration (not yet implemented)
 
