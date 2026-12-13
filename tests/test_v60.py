@@ -47,7 +47,9 @@ def test_diagnostics_fallback_no_requests():
         n=page.evaluate('calls.length')
         page.evaluate("document.getElementById('advancedTools').open=true");page.locator('#viewReport').click()
         data=json.loads(page.locator('#reportText').input_value())
-        assert data['version']=='67' and data['candidate_prices']==0
+        version=page.title().removeprefix('ArbCanada V')
+        assert version.isdigit()
+        assert data['version']==version and data['candidate_prices']==0
         assert page.locator('#reportDialog').is_visible()
         assert page.evaluate('calls.length')==n
         page.locator('#reportClose').click()
