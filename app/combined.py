@@ -320,7 +320,7 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
                 rejected+=1; reasons['Unrecognized outcome or line']+=1
                 reject_counts[(source,str(r.get('market','')),str(b))]+=1
                 if len(reject_samples[mk])<50:
-                    reject_samples[mk].append({'provider':source,'market':str(r.get('market',''))[:100], 'book':str(b)[:100], 'event':str(r.get('event_name',''))[:200], 'outcome':str(r.get('outcome',''))[:200], 'point':str(r.get('point'))[:80], 'reason':'Unrecognized outcome or line'})
+                    reject_samples[mk].append({'provider':source,'league':league,'market':str(r.get('market',''))[:100], 'book':str(b)[:100], 'event':str(r.get('event_name',''))[:200], 'home':str(h)[:150], 'away':str(a)[:150], 'outcome':str(r.get('outcome',''))[:200], 'point':str(r.get('point'))[:80], 'side':str(r.get('side'))[:40], 'subject':str(r.get('subject'))[:150], 'reason':'Unrecognized outcome or line'})
                 continue
             try: price=float(r['odds'])
             except (ValueError,TypeError,KeyError): continue

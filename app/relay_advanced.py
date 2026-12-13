@@ -89,7 +89,7 @@ def analyze_relay(batches,selected=None,sports=None,max_age=timedelta(minutes=10
         key=str(r.get('market',''))[:100]; book=str(r.get('book',''))[:100]
         counts[(key,book,reason)]+=1
         if len(samples[key])<50 and sum(map(len,samples.values()))<200:
-            samples[key].append(dict(market=key,book=book,event=str(r.get('event_name',''))[:200],outcome=str(r.get('outcome',''))[:200],point=str(r.get('point'))[:80],subject=str(r.get('subject'))[:200],reason=reason))
+            samples[key].append(dict(provider='oddsrelay',sport=str(r.get('sport',''))[:100],competition=str(r.get('competition',''))[:100],market=key,book=book,event=str(r.get('event_name',''))[:200],home=str(r.get('home'))[:150],away=str(r.get('away'))[:150],outcome=str(r.get('outcome',''))[:200],point=str(r.get('point'))[:80],side=str(r.get('side'))[:40],subject=str(r.get('subject'))[:200],player_name=str(r.get('player_name'))[:150],reason=reason))
     for batch in batches:
         if batch.get('provider')!='oddsrelay': continue
         selection=batch.get('summary',{}).get('market')
