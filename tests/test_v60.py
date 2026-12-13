@@ -45,14 +45,14 @@ def test_diagnostics_fallback_no_requests():
         browser=p.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox'])
         page=browser.new_page();setup(page)
         n=page.evaluate('calls.length')
-        page.locator('#viewReport').click()
+        page.evaluate("document.getElementById('advancedTools').open=true");page.locator('#viewReport').click()
         data=json.loads(page.locator('#reportText').input_value())
-        assert data['version']=='60' and data['candidate_prices']==0
+        assert data['version']=='62' and data['candidate_prices']==0
         assert page.locator('#reportDialog').is_visible()
         assert page.evaluate('calls.length')==n
         page.locator('#reportClose').click()
         page.evaluate("() => {URL.createObjectURL=()=>{throw Error('blocked')}}")
-        page.locator('#quickReport').click()
+        page.evaluate("document.getElementById('advancedTools').open=true");page.locator('#quickReport').click()
         assert page.locator('#reportDialog').is_visible()
         assert 'Download failed' in page.locator('#reportStatus').inner_text()
         browser.close()

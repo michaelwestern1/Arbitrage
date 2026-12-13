@@ -49,7 +49,7 @@ def test_manual_observation_browser_no_network():
         browser=p.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox'])
         page=browser.new_page(accept_downloads=True)
         storage="<script>window.saved={};Object.defineProperty(window,'localStorage',{value:{getItem:k=>window.saved[k]||null,setItem:(k,v)=>window.saved[k]=v}})</script>"
-        page.set_content(html.replace('<script>',storage+mock+'<script>',1));page.locator('#oddslinkOpen').click();page.get_by_text('Manual Ontario observations (local to this browser)',exact=True).click()
+        page.set_content(html.replace('<script>',storage+mock+'<script>',1));page.evaluate("document.getElementById('advancedTools').open=true");page.locator('#oddslinkOpen').click();page.get_by_text('Manual Ontario observations (local to this browser)',exact=True).click()
         page.locator('#olManualBook').select_option('Pinnacle');page.locator('#olManualNotes').fill('Sample observation only');page.locator('#olManualSave').click()
         assert 'Pinnacle' in page.locator('#olManualHistory').inner_text()
         assert 'Saved locally' in page.locator('#olManualStatus').inner_text()

@@ -335,7 +335,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         finally:
             stop.set()
 
-    app = FastAPI(title="ArbCanada V60", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V62", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -803,6 +803,22 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             raise HTTPException(400, str(e)) from None
         except Exception:
             raise HTTPException(502, 'Trial fetch failed: check key, provider filters and response schema') from None
+
+    @app.get("/ui-assets/{name}")
+    def ui_asset(name: str):
+        root = Path(__file__).parent.parent / "static"
+        files = {
+            "react.production.min.js": root / "vendor" / "react.production.min.js",
+            "react-dom.production.min.js": root / "vendor" / "react-dom.production.min.js",
+            "opportunities.js": root / "opportunities.js",
+        }
+        if name not in files:
+            raise HTTPException(404, "Unknown UI asset")
+        return FileResponse(files[name], media_type="application/javascript")
+
+    @app.get("/demo")
+    def portfolio_demo():
+        return FileResponse(Path(__file__).parent.parent / "static" / "demo.html", headers={"Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'"})
 
     @app.get("/")
     def index():

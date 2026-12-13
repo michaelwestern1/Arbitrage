@@ -1,3 +1,15 @@
+# V62 — React results UI and streamlined dashboard
+
+V62 is a presentation-layer update based on V61 (which retained V60 live scan behavior and added optional OddsRelay pause and a portfolio demo). Existing Python/FastAPI APIs, provider requests, normalization, comparison algorithms, eligibility rules, API budgets and editable calculator are unchanged.
+
+- `static/opportunities.js`: real React components (`OpportunityTable`, `OpportunityRow`, `PriceSide`, `BookLabel`) render the main results list, with React-owned row expiration and unmounting. The existing controller in `static/index.html` continues to handle scan/filter state, API requests, and dialogs; the app is **not** a full React rewrite.
+- `static/vendor/`: local React 16.0.0 and ReactDOM 16.0.1 distributions with license notices. These are older locally available runtimes; npm registry access was unavailable in the development environment. Plan a modern React toolchain upgrade for long-term maintenance. No CDN or Node build step is required by this package.
+- Advanced tools and diagnostics are collapsed by default below results, including provider status, timing, coverage, quota controls and report actions. The OddsLink checkbox and scan controls remain accessible. Source/region/settlement warnings remain visible.
+- `app/main.py`: allowlisted same-origin frontend asset routes use existing authentication middleware.
+- Local demo: `/demo` (subject to existing server authentication). All synthetic demo records are separate from live data.
+
+Deploy using the existing Python Render build and start commands. No new environment variables. Verify on deployment by opening the dashboard and Advanced tools; inspect existing stored results if available. The offline regression suite can be run with `python -m pytest -q` (browser tests require Playwright and Chromium). No provider credits are needed for these tests. Live deployment and provider response availability remain unverified.
+
 # ArbCanada V42
 
 Canada-first sports odds research dashboard with separate Ontario-labelled and conditional Canadian results. No bets are placed. Live data is supplied by third-party APIs; the results are conditional mathematical comparisons, not guaranteed profits or a guarantee of eligibility.
@@ -353,3 +365,9 @@ The All upcoming date filter now rejects started or unknown-start events. Compar
 
 ### V60 — editable simulation odds and diagnostic fallback
 The existing calculator accepts editable odds in the selected American or decimal format and recalculates its hypothetical values on input. Invalid odds clear the computed result; resetting restores the exact snapshot values (including original decimal precision). Manual values are scoped to the open dialog and never modify a provider snapshot, market eligibility, expiry checks, or results. Quick diagnostics can be viewed/copied as plain JSON without depending on the browser download mechanism; the report version is corrected. Detailed diagnostics have a shorter client timeout and request status indicates whether OddsLink was selected; the optional request remains opt-in. Rejection details are expanded and the results page shows the locally eligible OddsLink count. Directory construction avoids allocating unused nested dictionaries per observed row, and private cache copies are made outside the lookup lock. No new providers or changes to eligibility, quota limits, or settlement assumptions. Live Render timing and the exact cause of the blocked download are not verified by offline tests.
+
+### V61 — Optional budget control and isolated portfolio demo
+
+Live provider selections, request construction, pricing logic, market eligibility, regional/settlement qualifications and expiration rules are unchanged from V60. The existing Scan providers dialog has a convenience toggle to pause or restore OddsRelay for future **standard** scans, without changing any sportsbook, league or market selections. The setting is opt-in and uses the existing persistent provider-selection mechanism. Pausing is not a replacement feed: unique OddsRelay coverage disappears when its snapshots expire. Advanced requests are separate; existing budget limits remain. No new subscriptions or automatic requests are introduced.
+
+Open Portfolio demo (the `/demo` route) for a standalone synthetic data-quality walkthrough. It has no real bookmaker records, API calls, stored credentials, external dependencies or live backend calculations. It is protected by the same authentication as the rest of the live service. To share a public recruiter demonstration without sharing credentials or consuming provider quota, publish **only `static/demo.html`** on a separate static site or open it as a local file. Do not publish the private live service, `.env`, provider snapshots or API keys. The demo is illustrative, not a benchmark or replay of the Python engine. V61 does not add or replace data providers, and live performance/coverage have not been independently reverified.

@@ -49,7 +49,7 @@ def test_browser_record_filters_and_paging_are_local():
     with playwright.sync_playwright() as p:
         browser=p.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox'])
         page=browser.new_page(accept_downloads=True);page.set_content(html.replace('<script>',mock+'<script>',1))
-        page.locator('#oddslinkOpen').click();page.locator('#olPriceTable tbody tr').first.wait_for()
+        page.evaluate("document.getElementById('advancedTools').open=true");page.locator('#oddslinkOpen').click();page.locator('#olPriceTable tbody tr').first.wait_for()
         assert page.locator('#olPriceTable tbody tr').count()==50
         page.locator('#olNext').click();assert page.locator('#olPriceTable tbody tr').count()==1
         page.locator('#olLine').fill('-2.5');assert page.locator('#olPriceTable tbody tr').count()==50

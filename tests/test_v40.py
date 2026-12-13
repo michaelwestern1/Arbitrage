@@ -87,6 +87,7 @@ def test_dashboard_provider_selection_and_empty_diagnostics():
             showArbs([],{results:[],matched_events:0,candidate_prices:0,rejected_prices:0,other_exclusions:{'PropLine no complete matching Ontario-labelled shape':10},nfl_fixture_reference:{state:'not loaded'}});
         }''')
         assert 'PropLine' in page.locator('#sourceButton').inner_text()
+        page.get_by_text('Why no research results?',exact=True).click()
         assert 'The Odds API is not selected' in page.locator('#results').inner_text()
         assert 'NFL independent schedule is not current' in page.locator('#results').inner_text()
         assert 'Stored supplemental snapshots' in page.locator('#results').inner_text()

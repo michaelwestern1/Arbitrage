@@ -77,6 +77,6 @@ def test_optional_audit_scan_browser():
         assert not page.locator('#includeOl').is_checked()
         assert page.evaluate('window.calls.filter(u=>u.includes("oddslink/validation")).length')==1
         assert not any('/api/coverage/fetch' in u for u in page.evaluate('window.calls'))
-        page.locator('#extraCoverage summary').click()
+        page.evaluate("document.getElementById('advancedTools').open=true");page.locator('#extraCoverage summary').click()
         assert 'STX exchange coverage' in page.locator('#extraCoverageRows').inner_text()
         browser.close()

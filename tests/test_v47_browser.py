@@ -64,7 +64,7 @@ def test_comparison_details_deferred_and_export():
         page.get_by_text('Eligible price coverage by book, league and market (1 rows)').wait_for()
         with page.expect_download() as info:
             page.get_by_text('Download diagnostic report',exact=True).click()
-        assert info.value.suggested_filename=='arbcanada-v60-diagnostics.json'
+        assert info.value.suggested_filename=='arbcanada-v62-diagnostics.json'
         browser.close()
 
 
@@ -89,7 +89,7 @@ def test_quick_diagnostics_while_full_report_pending():
         page.get_by_text('Data quality and coverage',exact=True).click()
         page.get_by_text('Loading diagnostics from stored snapshots…',exact=True).wait_for()
         with page.expect_download() as info:
-            page.locator('#quickReport').click()
+            page.evaluate("document.getElementById('advancedTools').open=true");page.locator('#quickReport').click()
         report=json.loads(Path(info.value.path()).read_text())
         assert report['kind'].startswith('quick') and report['candidate_prices']==0
         assert not any('/api/coverage/fetch' in url for url in page.evaluate('window.calls'))

@@ -1,0 +1,1 @@
+React 16.0.0 and ReactDOM 16.0.1 UMD production distributions bundled from nbclassic. Local browser runtime, no CDN. ReactDOM includes Modernizr feature detection (MIT). See embedded notices and LICENSE.txt.
