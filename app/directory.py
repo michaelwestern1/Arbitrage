@@ -42,6 +42,7 @@ def directory(configured, observed, now=None, max_age=timedelta(minutes=10)):
     """Dated Ontario list plus explicit simulation rows; timestamps describe stored rows only."""
     now = now or datetime.now(timezone.utc)
     result = {book_id(name):{'id':book_id(name),'name':name,'sources':{},'listed_ontario':True} for name in ONTARIO_SITES}
+    latest = {}
     def add(name, source, actual=False, region=None, updated=None, commence=None):
         k = book_id(name)
         if k not in result and not (actual and region == 'Simulated' and name.lower().startswith('demo book ')): return
@@ -57,7 +58,10 @@ def directory(configured, observed, now=None, max_age=timedelta(minutes=10)):
             f = item['freshness']; f['stored'] += 1
             u, start = _timestamp(updated), _timestamp(commence)
             if u is not None and u <= now:
-                if f['latest_update'] is None or u > _timestamp(f['latest_update']): f['latest_update'] = u.isoformat()
+                previous = latest.get((k, source))
+                if previous is None or u > previous:
+                    latest[(k, source)] = u
+                    f['latest_update'] = u.isoformat()
             if u is None: status = 'missing_time'
             elif u > now: status = 'future'
             elif start is None: status = 'unknown_start'

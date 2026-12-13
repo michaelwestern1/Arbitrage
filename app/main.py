@@ -63,6 +63,20 @@ def view_to_dict(v: MarketView) -> dict:
             "legs": [{"outcome": p.outcome, "point": p.point, "book": p.book, "odds": p.odds, "updated": _iso(p.updated)} for p in v.picks]}
 
 
+def current_result_rows(rows, now, max_age):
+    """Exclude expired presentation records at response time, without altering cached metrics."""
+    out = []
+    for row in rows:
+        start = stamp(row.get('commence'))
+        legs = row.get('legs') or []
+        if start is None or start <= now or not legs:
+            continue
+        updates = [stamp(leg.get('updated')) for leg in legs]
+        if all(u is not None and timedelta(0) <= now-u <= max_age for u in updates):
+            out.append(row)
+    return out
+
+
 def quote_to_json(q: Quote) -> dict:
     return {**asdict(q), "updated": q.updated.isoformat(), "commence": _iso(q.commence)}
 
@@ -321,7 +335,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         finally:
             stop.set()
 
-    app = FastAPI(title="ArbCanada V58", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V59", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -450,11 +464,15 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
     @app.get("/api/arbs")
     def arbs(stake: float = Query(100, gt=0, le=1_000_000), min_roi: float = Query(0.0, ge=0),
              books: Optional[str] = None, provider: Optional[str] = None):
-        return [arb_to_dict(a) for a in pick(provider).arbs(stake, min_roi, parse_books(books))]
+        sc = pick(provider)
+        rows = [arb_to_dict(a) for a in sc.arbs(stake, min_roi, parse_books(books))]
+        return current_result_rows(rows, datetime.now(timezone.utc), sc.max_age)
 
     @app.get("/api/closest")
     def closest(limit: int = Query(25, ge=1, le=200), books: Optional[str] = None, provider: Optional[str] = None):
-        return [view_to_dict(v) for v in pick(provider).closest(limit, parse_books(books))]
+        sc = pick(provider)
+        rows = [view_to_dict(v) for v in sc.closest(limit, parse_books(books))]
+        return current_result_rows(rows, datetime.now(timezone.utc), sc.max_age)
 
     @app.get("/api/odds")
     def odds(books: Optional[str] = None, provider: Optional[str] = None):
@@ -551,6 +569,11 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
                     book['sources']['oddslink'] = {'configured': True, 'returned': count > 0,
                         'audit_only': not oddslink_research, 'region': 'User-reported Ontario sample match; settlement unverified' if oddslink_research else 'Region unverified; audit only', 'audit_outcomes': count,
                         'freshness': {}}
+        if betinia.key:
+            book = next(b for b in books if b['id'] == 'betinia')
+            count = len((betinia.last or {}).get('rows', []))
+            book['sources']['betinia_dk'] = {'configured': True, 'returned': count > 0,
+                'audit_only': True, 'region': 'Denmark; audit only', 'audit_outcomes': count, 'freshness': {}}
         if coverage.keys.get('oddsrelay'):
             stx = next((b for b in books if b['id'] == 'stx'), None)
             if stx:
@@ -663,6 +686,9 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             result['advanced_prices'] = extra['candidate_prices']
             for field in ('advanced_rejections_by_market','advanced_rejection_samples','advanced_identity_diagnostics','roster_diagnostics','roster_samples','unverified_player_coverage'):
                 result[field] = extra[field]
+        response_now = datetime.now(timezone.utc)
+        for field in ('results', 'comparisons'):
+            result[field] = current_result_rows(result[field], response_now, max_age)
         result['calculation'] = {'cache': 'hit' if hit else 'miss', 'core_ms':round(core_seconds*1000,1), 'total_ms':round((perf_counter()-started)*1000,1), 'fixture_ms':round(fixture_ms,1),'cache_lookup_ms':round(cache_lookup_ms,1),'compute_ms':round(compute_ms,1),'cache_publish_ms':round(boundary_ms,1),'detail_and_roster_ms':round((perf_counter()-started-core_seconds)*1000,1)}
         return result
 
