@@ -18,3 +18,7 @@ data/open_roster_reference.json
 # Local benchmark output
 /benchmark.json
 /portfolio-site/
+
+# Modern UI local build pilot
+/frontend/node_modules/
+/frontend/dist/

@@ -70,7 +70,8 @@ def test_optional_audit_scan_browser():
         page=browser.new_page();page.set_content(html.replace('<script>',mock+'<script>',1))
         page.wait_for_function('document.getElementById("loadState").textContent.startsWith("Dashboard updated")')
         assert page.locator('#includeOl').count()==0
-        assert 'OddsLink' in page.locator('#sourceButton').inner_text()
+        assert page.locator('#sourceButton').inner_text()=='Providers · 1'
+        assert page.locator('#sourceButton').get_attribute('title')=='OddsLink'
         assert '+ up to 3 OddsLink requests' in page.locator('#cost').inner_text()
         assert not any('oddslink/validation' in u for u in page.evaluate('window.calls'))
         page.locator('#sourceButton').click()

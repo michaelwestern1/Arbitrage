@@ -28,7 +28,11 @@ def test_low_hold_view_is_local_read_only_and_expires():
         page=browser.new_page(); errors=[]; page.on('pageerror',lambda e:errors.append(str(e)))
         page.route('**/*',lambda route:route.abort()); page.set_content(content)
         page.wait_for_selector('[data-react-row]')
-        assert page.locator('.book-mark').all_text_contents()==['PIN','FD']
+        assert page.locator('#results .book-chip').count()==2
+        assert 'Pinnacle' in page.locator('#results .book-chip').nth(0).inner_text()
+        assert 'FanDuel' in page.locator('#results .book-chip').nth(1).inner_text()
+        marks=page.locator('#results .book-mark').all_text_contents()
+        assert all(mark in ['PIN','FD'] for mark in marks)
         assert not page.locator('#quickReport').is_visible()
         page.get_by_role('button',name='Low hold',exact=True).click()
         page.wait_for_selector('tr[data-result-scope="research-comparison"]')
