@@ -1,0 +1,42 @@
+{
+  "python": "3.13.5",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "records": 60000,
+  "rounds": 7,
+  "bytes": 8978261,
+  "method": "Warm immutable row serialization vs full atomic JSON write; includes fsync. Synthetic records only.",
+  "samples_ms": {
+    "full_serialization_ms": [
+      111.72,
+      71.664,
+      62.103,
+      70.359,
+      65.483,
+      60.624,
+      60.243
+    ],
+    "warm_snapshot_writer_ms": [
+      58.321,
+      17.414,
+      8.013,
+      9.357,
+      9.112,
+      13.926,
+      9.029
+    ],
+    "expiry_boundary_ms": [
+      11.08,
+      7.691,
+      8.782,
+      8.934,
+      8.72,
+      8.55,
+      10.247
+    ]
+  },
+  "median_ms": {
+    "full_serialization_ms": 65.483,
+    "warm_snapshot_writer_ms": 9.357,
+    "expiry_boundary_ms": 8.782
+  }
+}

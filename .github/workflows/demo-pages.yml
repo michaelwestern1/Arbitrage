@@ -1,0 +1,30 @@
+name: Publish synthetic portfolio demo
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: portfolio-pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Stage only the standalone synthetic demo
+        run: |
+          mkdir -p portfolio-site
+          cp static/demo.html portfolio-site/index.html
+          touch portfolio-site/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: portfolio-site
+      - name: Publish
+        id: deployment
+        uses: actions/deploy-pages@v4

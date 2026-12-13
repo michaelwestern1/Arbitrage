@@ -11,3 +11,7 @@ __pycache__/
 data/roster_reference.json
 # Generated open data: review before sharing.
 data/open_roster_reference.json
+
+# Local benchmark output
+/benchmark.json
+/portfolio-site/
