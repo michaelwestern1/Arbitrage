@@ -1,36 +1,22 @@
 # ArbCanada
 
-**Full-stack Canadian sports data analytics platform**
+**Full-stack sports data analytics platform for Canadian markets.**
 
-React · JavaScript · Python · FastAPI · SQLite
+[**Try the interactive demo →**](https://michaelwestern1.github.io/Arbitrage/)
 
-[**Try the interactive demo →**](https://michaelwestern1.github.io/Arbitrage/) · [Architecture](docs/ARCHITECTURE.md) · [Benchmarks](docs/BENCHMARKS.md)
+React 19 · Vite · Tailwind CSS · Python · FastAPI · SQLite · GitHub Actions · Render
 
-ArbCanada combines sports odds from multiple APIs into one dashboard, with cross-provider event matching, market comparison and data validation.
+![ArbCanada dashboard with fictional data](docs/demo-preview.png)
 
-![ArbCanada interactive portfolio dashboard](docs/demo-preview.png)
+## What I built
 
-*The public demo uses fictional data and runs entirely in the browser. No API keys required.*
+- Integrated **4 REST APIs** into a unified dashboard with 27 research-enabled sportsbook identities in its catalogue.
+- Built a cross-provider event matching and validation pipeline that processed **34,240 comparable price records** in one observed scan.
+- Reduced median cache serialization time by **85.7%** in a 60,000-record offline benchmark.
+- Built responsive React components, interactive filters and calculators, and an automated regression suite with **803 passing tests** in V73 local testing and successful GitHub Actions checks.
 
-## Highlights
+**How it works:** API adapters → normalize and validate → cache → FastAPI → React dashboard.
 
-- **4** core REST API integrations and **27** configured research-enabled sportsbook identities.
-- **34,240** comparable price records processed in one observed scan.
-- **85.7%** reduction in median cache serialization time in a 60,000-record offline benchmark.
-- Responsive React components, filtering, editable odds calculator and automated regression tests.
+[Architecture](docs/ARCHITECTURE.md) · [Benchmarks](docs/BENCHMARKS.md) · [Local setup](docs/CONFIGURATION.md)
 
-## How it works
-
-API adapters → normalize events and markets → validate and cache records → FastAPI → React dashboard.
-
-The backend uses Python and SQLite; the frontend combines React 16 components with JavaScript. The live service runs on Render. The standalone demo is hosted on GitHub Pages and does not access the live service.
-
-## Getting started
-
-Open the [online demo](https://michaelwestern1.github.io/Arbitrage/) or download `static/demo.html` and open it in a browser.
-
-For local backend setup, API keys, deployment and testing, see the [configuration guide](docs/CONFIGURATION.md). Live mode requires your own provider credentials. Never commit API keys.
-
-[Architecture](docs/ARCHITECTURE.md) · [Benchmark methodology](docs/BENCHMARKS.md) · [Changelog](docs/CHANGELOG.md)
-
-*Personal engineering project. Coverage varies by provider; live results are conditional mathematical comparisons, not confirmed offers or guaranteed returns. The cache benchmark measures a local component, not total scan time.*
+*The public demo uses fictional data, runs entirely in the browser and needs no API keys. The live application is deployed separately on Render. Provider coverage varies; comparisons are conditional.*

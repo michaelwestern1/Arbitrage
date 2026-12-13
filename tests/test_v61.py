@@ -29,7 +29,7 @@ def test_demo_and_optional_relay_toggle(tmp_path):
         assert page.locator('#raw').inner_text()=='14'
         assert page.locator('#accepted').inner_text()=='9'
         assert page.locator('#excluded').inner_text()=='5'
-        page.get_by_role('button',name='All records',exact=True).click()
+        page.get_by_role('button',name='Data validation',exact=True).click()
         page.locator('#state').select_option('excluded')
         assert page.locator('#rows tr').count()==5
         page.locator('#provider').select_option('Demo Alpha')

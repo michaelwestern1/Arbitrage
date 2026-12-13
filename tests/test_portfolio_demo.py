@@ -16,7 +16,7 @@ def test_portfolio_demo_filters_and_calculator():
         page.on('request', lambda r: requests.append(r.url))
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.set_content(path.read_text())
-        assert page.locator('#rows tr').count() == 3
+        assert page.locator('#rows tr').count() == 2
         assert page.evaluate('React.version').startswith('16.')
         assert not page.locator('details').evaluate('(el) => el.open')
         page.locator('#league').select_option('Hockey')
@@ -46,9 +46,16 @@ def test_portfolio_demo_filters_and_calculator():
         assert not page.get_by_role('dialog').count()
         assert page.get_by_role('button', name='Calculator', exact=True).evaluate('(el) => el === document.activeElement')
         page.get_by_role('button', name='Reset filters').click()
+        page.get_by_role('button', name='Low hold', exact=True).click()
+        assert page.locator('#rows tr').count() == 1
+        page.get_by_role('button', name='Calculator', exact=True).click()
+        assert float(page.locator('#roi').inner_text().rstrip('%')) < 0
+        page.keyboard.press('Escape')
+        page.get_by_role('button', name='All odds', exact=True).click()
+        assert page.locator('#rows tr').count() == 18
         page.get_by_role('button', name='Market comparison', exact=True).click()
         assert page.locator('#rows tr').count() == 9
-        page.get_by_role('button', name='All records', exact=True).click()
+        page.get_by_role('button', name='Data validation', exact=True).click()
         page.locator('#state').select_option('excluded')
         assert page.locator('#rows tr').count() == 5
         page.get_by_role('button', name='Generate local snapshot').click()
