@@ -1,4 +1,4 @@
-"""Stored OddsLink data-quality review. Never produces research candidates."""
+"""Stored OddsLink review; optional conditional research adapter."""
 from collections import Counter, defaultdict
 from datetime import timedelta
 from functools import lru_cache
@@ -13,7 +13,7 @@ LEAGUES = {'nba': NBA, 'nhl': NHL, 'nfl': NFL}
 MAX_ISSUE_DETAILS = 200
 
 
-def review(report, nfl_reference, league_reference, now):
+def review(report, nfl_reference, league_reference, now, eligible=None):
     """Use existing schedule snapshots only; compare identities, never prices."""
     started = time.perf_counter()
     # Reuse repeated identities and timestamps only during this review.
@@ -42,6 +42,7 @@ def review(report, nfl_reference, league_reference, now):
                 index[home, away].append((rid, start))
         refs[sport] = (status, index)
     checks = {}
+    matched_reference = {}
     for sport in LEAGUES:
         status, index = refs[sport]
         for book in BOOKS:
@@ -66,6 +67,9 @@ def review(report, nfl_reference, league_reference, now):
             reverse = Counter(matches.values())
             for key, rid in matches.items():
                 checks[key] = 'matched' if reverse[rid] == 1 else 'ambiguous'
+                if checks[key] == 'matched':
+                    h, a, _ = next(iter(grouped[key[:2]][key]))
+                    matched_reference[key] = (rid, next(t for i,t in index[h,a] if i == rid))
     totals = defaultdict(Counter)
     max_age = report.get('max_age_seconds', 600)
     for key, state in checks.items():
@@ -85,7 +89,7 @@ def review(report, nfl_reference, league_reference, now):
             issue(key, 'fixture ' + state)
     market_counts = defaultdict(Counter)
     timestamp_counts = defaultdict(Counter)
-    for r in rows:
+    for idx, r in enumerate(rows):
         key = (r['sport'], r['book_key'], r['fixture_id'])
         c = totals[key[:2]]
         c['stored outcomes'] += 1
@@ -103,7 +107,7 @@ def review(report, nfl_reference, league_reference, now):
         if not fresh or checks.get(key) != 'matched':
             continue
         c['fresh outcomes on matched fixtures'] += 1
-        # Shape-only review. Never establishes settlement or produces candidates.
+        # Shape review; optional conditional inclusion below never establishes settlement.
         mk = r.get('market')
         market = market_counts[key[:2]]
         league = LEAGUES[key[0]]
@@ -130,8 +134,9 @@ def review(report, nfl_reference, league_reference, now):
             market['unrecognized / invalid outcomes'] += 1
             issue(key, 'unrecognized / invalid outcome', market=mk, outcome=r.get('outcome'), point=point)
             continue
-        market_groups[key + (mk, line)].append(side)
-    for key, sides in market_groups.items():
+        market_groups[key + (mk, line)].append((side, idx, r))
+    for key, entries in market_groups.items():
+        sides = [side for side, _, _ in entries]
         c = market_counts[key[:2]]
         expected = {'over', 'under'} if key[3] == 'totals' else {'home', 'away'}
         c['line groups'] += 1
@@ -145,6 +150,27 @@ def review(report, nfl_reference, league_reference, now):
                   observed_sides=dict(Counter(sides)), expected_sides=sorted(expected))
         else:
             c['two-sided shape groups'] += 1
+            if eligible is not None and not report.get('price_rows_omitted'):
+                # Explicitly foreign or unknown region fields conflict with the user's
+                # reported Ontario sample verification. Never import those boards.
+                summary = next((x for x in report.get('rows', []) if x.get('sport') == key[0] and x.get('key') == key[1]), {})
+                if any(str(v).strip().lower() not in {'ca','can','canada','on','ontario','ca-on','ca_on','canada - ontario'} for fields in summary.get('region_fields', []) for v in fields.values()):
+                    continue
+                # Exclude push-capable lines, mismatched timestamps and unsupported sides.
+                if key[3] != 'h2h' and (key[4] is None or abs(key[4]) % 1 != 0.5):
+                    continue
+                if len({parse_stamp(r['last_update']) for _, _, r in entries}) != 1:
+                    continue
+                rid, start = matched_reference[key[:3]]
+                for _, idx, r in entries:
+                    eligible.append((idx, {'book': BOOKS[key[1]], 'book_key':key[1],
+                        'region': 'User-reported Ontario sample match; settlement unverified',
+                        'sport': LEAGUES[key[0]], 'competition': LEAGUES[key[0]],
+                        'event_id': str(rid), 'home': r['home_team'], 'away':r['away_team'],
+                        'event_name':r['away_team']+' @ '+r['home_team'],
+                        'commence':start.isoformat(), 'updated':r['last_update'],
+                        'market':r['market'], 'outcome':r['outcome'], 'point':r['point'],
+                        'odds':r['decimal_price']}))
     return {'checked_at': now.isoformat(), 'mode': 'audit only', 'rows': [
         {'sport': sport, 'book': BOOKS[book], 'reference_state': refs[sport][0]['state'],
          'reference_checked_at': refs[sport][0].get('checked_at'), 'counts': dict(counts),

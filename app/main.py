@@ -307,7 +307,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             refresh_worker = threading.Thread(target=roster_refresh.run, args=(stop,), daemon=True)
             refresh_worker.start()
         if (cfg.mode == 'live' and source is None and provider_sources is None and start_scheduler
-                and os.environ.get('PROPLINE_API_KEY') and os.environ.get('ARB_NFL_SCHEDULE_AUTO_REFRESH','1')=='1'):
+                and (os.environ.get('PROPLINE_API_KEY') or (oddslink_research and oddslink.key)) and os.environ.get('ARB_NFL_SCHEDULE_AUTO_REFRESH','1')=='1'):
             def nfl_loop():
                 while not stop.is_set():
                     fixture_reference.refresh_if_needed()
@@ -321,7 +321,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         finally:
             stop.set()
 
-    app = FastAPI(title="ArbCanada V57", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="ArbCanada V58", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -366,11 +366,22 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         return None if books is None else {b for b in books.split("|") if b}
 
     oddslink = OddsLinkAudit(cfg.max_age_seconds)
+    # Explicit user-requested inclusion in live mode. Can be disabled without fetching.
+    oddslink_research = os.environ.get("ODDSLINK_RESEARCH_ENABLED", "1" if cfg.mode == "live" else "0") == "1"
 
     def oddslink_report_with_review(report):
         if report is None:
             return None
-        return {**report, 'fixture_review': review_oddslink(report, fixture_reference, league_reference, datetime.now(timezone.utc))}
+        eligible = [] if oddslink_research else None
+        review = review_oddslink(report, fixture_reference, league_reference, datetime.now(timezone.utc), eligible=eligible)
+        if oddslink_research:
+            review['mode'] = 'conditional research review'
+            review['eligibility'] = {**review['eligibility'], 'mode':'conditional research',
+                'regional_evidence':'User-reported Ontario sample matches',
+                'reason':'Independent fixture, freshness and shape checks do not establish provider-certified jurisdiction or settlement.'}
+        return {**report, 'mode':'conditional research' if oddslink_research else report.get('mode','audit only'),
+                'fixture_review': review, 'research_enabled': oddslink_research,
+                'research_eligible_outcomes': len(eligible or [])}
 
     @app.get('/api/oddslink/validation')
     def oddslink_status():
@@ -383,7 +394,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         return {'configured': bool(oddslink.key), 'running': oddslink.lock.locked(),
                 'checked_at': report.get('checked_at'), 'account': report.get('account', {}),
                 'rows': report.get('rows', []), 'errors': report.get('errors', []),
-                'stored_records': len(report.get('price_rows', []))}
+                'stored_records': len(report.get('price_rows', [])), 'research_enabled': oddslink_research}
 
     @app.post('/api/oddslink/validation')
     def oddslink_validate(request: Request, summary_only: bool = False):
@@ -529,7 +540,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         for (p, _, _), snap in list(coverage.batches.items()):
             observed.setdefault(p, []).extend((r['book'],r['region'],r.get('updated'),r.get('commence')) for r in snap['rows'])
         books = directory({'oddsapi':'oddsapi' in scanners, **{p:bool(k) for p,k in coverage.keys.items()}},observed,max_age=timedelta(seconds=cfg.max_age_seconds))
-        # Summary-only audit metadata: never add OddsLink prices to observed research rows.
+        # Directory describes configured feeds, not current research eligibility.
         if oddslink.key:
             report = oddslink.last or {}
             by_name = {name.lower().replace(' ', ''): key for key, name in ODDSLINK_BOOKS.items()}
@@ -538,7 +549,7 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
                 if key:
                     count = sum(r['outcomes'] for r in report.get('rows', []) if r['key'] == key)
                     book['sources']['oddslink'] = {'configured': True, 'returned': count > 0,
-                        'audit_only': True, 'region': 'Region unverified; audit only', 'audit_outcomes': count,
+                        'audit_only': not oddslink_research, 'region': 'User-reported Ontario sample match; settlement unverified' if oddslink_research else 'Region unverified; audit only', 'audit_outcomes': count,
                         'freshness': {}}
         if coverage.keys.get('oddsrelay'):
             stx = next((b for b in books if b['id'] == 'stx'), None)
@@ -554,7 +565,16 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
 
     @app.get('/api/coverage/combined')
     def coverage_combined():
-        return {'batches': [{'provider':p, **snap} for (p, _, _), snap in list(coverage.batches.items())]}
+        batches = [{'provider':p, **snap} for (p, _, _), snap in list(coverage.batches.items())]
+        report = oddslink.last
+        if oddslink_research and oddslink.key and report:
+            eligible = []
+            review_oddslink(report, fixture_reference, league_reference, datetime.now(timezone.utc), eligible=eligible)
+            for league in (NHL, NBA, 'americanfootball_nfl'):
+                rows = [r for _,r in eligible if r['sport']==league]
+                if rows:
+                    batches.append({'provider':'oddslink','summary':{'sport':league},'rows':rows})
+        return {'batches':batches}
 
     calculation_cache = CalculationCache()
     audit_calculation_cache = CalculationCache()
@@ -574,9 +594,16 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
         now = datetime.now(timezone.utc)
         max_age = timedelta(seconds=cfg.max_age_seconds)
         nfl_status, nfl_matches = fixture_reference.evaluate(batches, now)
+        ol_report = oddslink.last
+        ol_eligible = []
+        if oddslink_research and oddslink.key and ol_report:
+            review_oddslink(ol_report, fixture_reference, league_reference, now, eligible=ol_eligible)
+            if ol_eligible:
+                batches.append({'provider':'oddslink', 'rows':[r for _,r in ol_eligible]})
+            refs += (ol_report, fixture_reference.snapshot, league_reference.snapshots.get(NHL), league_reference.snapshots.get(NBA))
         fixture_ms = (perf_counter()-started)*1000
         def frozen(value): return None if value is None else frozenset(value)
-        key = (tuple(k for k,_ in snapshot_items), frozen(selected), frozen(leagues), frozen(chosen_markets), min_roi, max_age, frozenset(nfl_matches))
+        key = (tuple(k for k,_ in snapshot_items), frozen(selected), frozen(leagues), frozen(chosen_markets), min_roi, max_age, frozenset(nfl_matches), tuple((i,r["event_id"],r["commence"]) for i,r in ol_eligible))
         cache_lookup_start=perf_counter()
         cached = calculation_cache.get(key, refs, now)
         cache_lookup_ms=(perf_counter()-cache_lookup_start)*1000
@@ -597,6 +624,8 @@ def create_app(cfg: Optional[Config] = None, source=None, start_scheduler: bool 
             deadline=next_boundary(base_quotes,batches,now,max_age)
             calculation_cache.put(key, refs, now, deadline, (result,reviewed))
             boundary_ms=(perf_counter()-boundary_start)*1000
+        result["oddslink_research_enabled"] = oddslink_research
+        result["oddslink_eligible_outcomes"] = len(ol_eligible)
         core_seconds = perf_counter()-started
         if detail:
             result['league_fixture_reference']=league_reference.review(base_quotes,batches,now)

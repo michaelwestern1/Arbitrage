@@ -261,9 +261,12 @@ def combined_research(base,batches,selected=None,sports=None,markets=None,max_ag
             if o: g['rows'].append((q,o,'Ontario-labelled','oddsapi'))
     for batch in batches:
         source=batch['provider']
-        if source not in ('oddsrelay','pingodds','propline'): continue
+        if source not in ('oddsrelay','pingodds','propline','oddslink'): continue
+        if source=='oddslink' and not canada_first: continue
         for r in batch['rows']:
             b=r.get('book',''); region=r.get('region','')
+            if source=='oddslink' and (region!='User-reported Ontario sample match; settlement unverified' or book_id(b) not in {'bet365','caesars','888sport','pinnacle','hardrockbet'}):
+                exclusions['OddsLink outside conditional scope']+=1; continue
             if source=='propline':
                 key=r.get('book_key')
                 board_ok=(key in CANADIAN_KEYS and (b,region)==AUDIT_BOOKS[key]) if canada_first else (b==PROP_BOOK and key==PROP_KEY and region==PROP_REGION)
